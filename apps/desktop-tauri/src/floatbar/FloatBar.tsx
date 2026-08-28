@@ -19,6 +19,7 @@ import {
 } from "../lib/tauri";
 import { ProviderIcon } from "../components/providers/ProviderIcon";
 import { getProviderIcon } from "../components/providers/providerIcons";
+import CodexAccountsPopup from "../components/CodexAccountsPopup";
 import type {
   BootstrapState,
   ProviderLocalUsageSummary,
@@ -179,6 +180,7 @@ function ProviderPill({
   remainingSuffix: string;
 }) {
   const rateWindow = provider.selectedMetric;
+  const codexDetailed = provider.providerId === "codex";
   const remaining = Math.max(0, Math.min(100, rateWindow.remainingPercent));
   const used = Math.max(0, Math.min(100, rateWindow.usedPercent));
   const displayPercent = showAsUsed ? used : remaining;
@@ -195,10 +197,23 @@ function ProviderPill({
     rateWindow.resetDescription,
     resetRelative,
   );
+  const primaryResetText = useFormattedResetTime(
+    provider.primary.resetsAt,
+    provider.primary.resetDescription,
+    resetRelative,
+  );
   const resetSuffix = resetText ? `\n${resetText}` : "";
   const inlineReset = resetText ? inlineResetTime(resetText) : null;
   const iconSize = Math.round(11 * scale);
   const resetIconSize = Math.round(10 * scale);
+
+  const codexPrimaryPercent = provider.error
+    ? "—"
+    : `${Math.round(showAsUsed ? provider.primary.usedPercent : provider.primary.remainingPercent)}%`;
+  const codexWeeklyPercent = provider.error || !provider.secondary
+    ? "—"
+    : `${Math.round(showAsUsed ? provider.secondary.usedPercent : provider.secondary.remainingPercent)}%`;
+  const codexPrimaryReset = primaryResetText ? inlineResetTime(primaryResetText) : null;
 
   return (
     <div
@@ -211,21 +226,47 @@ function ProviderPill({
         <ProviderIcon providerId={provider.providerId} size={iconSize} />
       </span>
       <span className="floatbar__text" data-tauri-drag-region>
-        <span className="floatbar__pct" data-tauri-drag-region>
-          {label}
-        </span>
-        {showResetInline && resetText && inlineReset && (
-          <span
-            className="floatbar__reset"
-            title={resetText}
-            aria-label={resetText}
-            data-tauri-drag-region
-          >
-            <ResetIcon size={resetIconSize} />
-            <span className="floatbar__reset-time" data-tauri-drag-region>
-              {inlineReset}
+        {codexDetailed ? (
+          <>
+            <span className="floatbar__metric" data-tauri-drag-region>
+              <span className="floatbar__metric-label" data-tauri-drag-region>5h</span>
+              <span className="floatbar__pct" data-tauri-drag-region>{codexPrimaryPercent}</span>
             </span>
-          </span>
+            <span className="floatbar__metric" data-tauri-drag-region>
+              <span className="floatbar__metric-label" data-tauri-drag-region>W</span>
+              <span className="floatbar__pct" data-tauri-drag-region>{codexWeeklyPercent}</span>
+            </span>
+            {codexPrimaryReset && (
+              <span
+                className="floatbar__reset"
+                title={primaryResetText ?? undefined}
+                aria-label={primaryResetText ?? undefined}
+                data-tauri-drag-region
+              >
+                <span className="floatbar__metric-label" data-tauri-drag-region>D</span>
+                <span className="floatbar__reset-time" data-tauri-drag-region>
+                  {codexPrimaryReset}
+                </span>
+              </span>
+            )}
+          </>
+        ) : (
+          <>
+            <span className="floatbar__pct" data-tauri-drag-region>{label}</span>
+            {showResetInline && resetText && inlineReset && (
+              <span
+                className="floatbar__reset"
+                title={resetText}
+                aria-label={resetText}
+                data-tauri-drag-region
+              >
+                <ResetIcon size={resetIconSize} />
+                <span className="floatbar__reset-time" data-tauri-drag-region>
+                  {inlineReset}
+                </span>
+              </span>
+            )}
+          </>
         )}
       </span>
     </div>
@@ -246,6 +287,9 @@ export default function FloatBar({ state }: { state: BootstrapState }) {
   });
   const startDrag = useCallback((event: MouseEvent<HTMLElement>) => {
     if (event.button !== 0) return;
+    if ((event.target as HTMLElement | null)?.closest(".floatbar__accounts-popup")) {
+      return;
+    }
     void getCurrentWindow().startDragging().catch(() => {});
   }, []);
 
@@ -267,6 +311,32 @@ export default function FloatBar({ state }: { state: BootstrapState }) {
     setSettings(state.settings);
   }
   const [localCosts, setLocalCosts] = useState<Record<string, FloatBarCostSummary>>({});
+  const [accountsOpen, setAccountsOpen] = useState(false);
+  const closeAccountsTimerRef = useRef<number | null>(null);
+
+  const openAccounts = useCallback(() => {
+    if (closeAccountsTimerRef.current !== null) {
+      window.clearTimeout(closeAccountsTimerRef.current);
+      closeAccountsTimerRef.current = null;
+    }
+    setAccountsOpen(true);
+  }, []);
+
+  const scheduleAccountsClose = useCallback(() => {
+    if (closeAccountsTimerRef.current !== null) {
+      window.clearTimeout(closeAccountsTimerRef.current);
+    }
+    closeAccountsTimerRef.current = window.setTimeout(() => {
+      closeAccountsTimerRef.current = null;
+      setAccountsOpen(false);
+    }, 220);
+  }, []);
+
+  useEffect(() => () => {
+    if (closeAccountsTimerRef.current !== null) {
+      window.clearTimeout(closeAccountsTimerRef.current);
+    }
+  }, []);
 
   // The detached floatbar should keep usage fresh, but it must not open or
   // focus any other surface. Refresh data only; provider-updated events feed
@@ -409,7 +479,8 @@ export default function FloatBar({ state }: { state: BootstrapState }) {
   }, [
     resizeToContent,
     visible.length,
-    visibleCostValuesKey,
+      visibleCostValuesKey,
+      accountsOpen,
     orientation,
     style,
     scale,
@@ -452,6 +523,8 @@ export default function FloatBar({ state }: { state: BootstrapState }) {
       className={`floatbar floatbar--${orientation} floatbar--${style}${settings.floatBarDarkText ? " floatbar--light-bg" : ""}`}
       data-tauri-drag-region
       onMouseDown={startDrag}
+      onMouseEnter={openAccounts}
+      onMouseLeave={scheduleAccountsClose}
       style={
         {
           opacity: opacityFraction,
@@ -459,38 +532,43 @@ export default function FloatBar({ state }: { state: BootstrapState }) {
         } as CSSProperties
       }
     >
-      <div className="floatbar__handle" data-tauri-drag-region aria-hidden />
-      {visible.length === 0 ? (
-        <div className="floatbar__empty" data-tauri-drag-region>
-          {t("FloatBarNoProviders")}
-        </div>
-      ) : (
-        <>
-          {visible.map((p) => (
-            <ProviderPill
-              key={providerCostKey(p)}
-              provider={p}
-              highRemaining={highRemaining}
-              critRemaining={critRemaining}
-              showAsUsed={settings.showAsUsed}
-              scale={scale}
-              showResetInline={showResetInline}
-              resetRelative={settings.resetTimeRelative}
-              usedSuffix={t("PanelUsedSuffix")}
-              remainingSuffix={t("FloatBarRemainingSuffix")}
-            />
-          ))}
-          {visibleCosts.map((summary) => (
-            <CostPill
-              key={`cost:${summary.key}`}
-              summary={summary}
-              scale={scale}
-              todayLabel={t("PanelToday")}
-              thirtyDayLabel={t("FloatBarThirtyDayShort")}
-            />
-          ))}
-        </>
+      {accountsOpen && (
+        <CodexAccountsPopup hideEmail={settings.hidePersonalInfo} />
       )}
+      <div className="floatbar__content">
+        <div className="floatbar__handle" data-tauri-drag-region aria-hidden />
+        {visible.length === 0 ? (
+          <div className="floatbar__empty" data-tauri-drag-region>
+            {t("FloatBarNoProviders")}
+          </div>
+        ) : (
+          <>
+            {visible.map((p) => (
+              <ProviderPill
+                key={providerCostKey(p)}
+                provider={p}
+                highRemaining={highRemaining}
+                critRemaining={critRemaining}
+                showAsUsed={settings.showAsUsed}
+                scale={scale}
+                showResetInline={showResetInline}
+                resetRelative={settings.resetTimeRelative}
+                usedSuffix={t("PanelUsedSuffix")}
+                remainingSuffix={t("FloatBarRemainingSuffix")}
+              />
+            ))}
+            {visibleCosts.map((summary) => (
+              <CostPill
+                key={`cost:${summary.key}`}
+                summary={summary}
+                scale={scale}
+                todayLabel={t("PanelToday")}
+                thirtyDayLabel={t("FloatBarThirtyDayShort")}
+              />
+            ))}
+          </>
+        )}
+      </div>
     </div>
   );
 }

@@ -23,6 +23,7 @@ body.floatbar-window #root {
 .floatbar {
   display: inline-flex;
   flex: none;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: calc(4px * var(--floatbar-scale, 1));
@@ -35,9 +36,20 @@ body.floatbar-window #root {
   width: max-content;
   height: max-content;
 }
-.floatbar--vertical {
-  flex-direction: column;
+.floatbar__content {
+  display: inline-flex;
+  flex: none;
   align-items: center;
+  justify-content: center;
+  gap: calc(4px * var(--floatbar-scale, 1));
+  width: max-content;
+  height: max-content;
+}
+.floatbar--vertical {
+  align-items: center;
+}
+.floatbar--vertical .floatbar__content {
+  flex-direction: column;
   gap: calc(3px * var(--floatbar-scale, 1));
 }
 /* Compact line grip, matching the small handle affordance in Windows taskbar
@@ -209,6 +221,159 @@ body.floatbar-window #root {
   -webkit-backdrop-filter: blur(16px) saturate(145%);
   opacity: 0.75;
   font-weight: 500;
+}
+
+/* ── Hover multi-account popup ─────────────────────────────────────── */
+.floatbar__accounts-popup {
+  display: flex;
+  flex-direction: column;
+  gap: calc(5px * var(--floatbar-scale, 1));
+  width: min(420px, calc(100vw - 16px));
+  max-height: 50vh;
+  padding: calc(8px * var(--floatbar-scale, 1));
+  overflow: auto;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: calc(12px * var(--floatbar-scale, 1));
+  background: rgba(23, 31, 43, 0.96);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  color: rgba(245, 248, 252, 0.96);
+  pointer-events: auto;
+  user-select: none;
+}
+.floatbar__accounts-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 calc(3px * var(--floatbar-scale, 1));
+  font-size: calc(10px * var(--floatbar-scale, 1));
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  opacity: 0.76;
+}
+.floatbar__accounts-count {
+  min-width: calc(16px * var(--floatbar-scale, 1));
+  padding: calc(1px * var(--floatbar-scale, 1)) calc(4px * var(--floatbar-scale, 1));
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  text-align: center;
+}
+.floatbar__accounts-list {
+  display: flex;
+  flex-direction: column;
+  gap: calc(3px * var(--floatbar-scale, 1));
+}
+.floatbar__account-row {
+  display: flex;
+  flex-direction: column;
+  gap: calc(3px * var(--floatbar-scale, 1));
+  width: 100%;
+  padding: calc(6px * var(--floatbar-scale, 1)) calc(7px * var(--floatbar-scale, 1));
+  border: 1px solid transparent;
+  border-radius: calc(8px * var(--floatbar-scale, 1));
+  background: rgba(255, 255, 255, 0.055);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.floatbar__account-row:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+}
+.floatbar__account-row--active {
+  border-color: rgba(116, 214, 155, 0.5);
+  background: rgba(116, 214, 155, 0.1);
+}
+.floatbar__account-row:disabled {
+  cursor: default;
+  opacity: 0.72;
+}
+.floatbar__account-header,
+.floatbar__account-metrics {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.floatbar__account-header {
+  gap: calc(5px * var(--floatbar-scale, 1));
+}
+.floatbar__account-active-dot {
+  width: calc(6px * var(--floatbar-scale, 1));
+  height: calc(6px * var(--floatbar-scale, 1));
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.34);
+}
+.floatbar__account-row--active .floatbar__account-active-dot {
+  background: #74d69b;
+  box-shadow: 0 0 0 calc(2px * var(--floatbar-scale, 1)) rgba(116, 214, 155, 0.16);
+}
+.floatbar__account-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(10px * var(--floatbar-scale, 1));
+  font-weight: 700;
+}
+.floatbar__account-source {
+  margin-left: auto;
+  color: rgba(245, 248, 252, 0.52);
+  font-size: calc(8px * var(--floatbar-scale, 1));
+  white-space: nowrap;
+}
+.floatbar__account-metrics {
+  gap: calc(10px * var(--floatbar-scale, 1));
+  padding-left: calc(11px * var(--floatbar-scale, 1));
+  color: #9be8b5;
+  font-size: calc(10px * var(--floatbar-scale, 1));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.floatbar__account-metric span,
+.floatbar__account-reset {
+  color: rgba(245, 248, 252, 0.6);
+  font-size: 0.82em;
+}
+.floatbar__account-reset {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.floatbar__accounts-error,
+.floatbar__accounts-status {
+  padding: 0 calc(3px * var(--floatbar-scale, 1));
+  color: #ffb4b4;
+  font-size: calc(8px * var(--floatbar-scale, 1));
+}
+.floatbar__accounts-status {
+  color: #9be8b5;
+}
+.floatbar__metric {
+  display: inline-flex;
+  align-items: baseline;
+  gap: calc(2px * var(--floatbar-scale, 1));
+}
+.floatbar__metric-label {
+  color: currentColor;
+  font-size: 0.78em;
+  font-weight: 600;
+  opacity: 0.66;
+}
+.floatbar--light-bg .floatbar__accounts-popup {
+  border-color: rgba(20, 22, 26, 0.18);
+  background: rgba(248, 252, 255, 0.96);
+  color: rgba(20, 22, 26, 0.95);
+}
+.floatbar--light-bg .floatbar__account-source,
+.floatbar--light-bg .floatbar__account-metric span,
+.floatbar--light-bg .floatbar__account-reset {
+  color: rgba(20, 22, 26, 0.56);
+}
+.floatbar--light-bg .floatbar__account-row {
+  background: rgba(20, 22, 26, 0.045);
+}
+.floatbar--light-bg .floatbar__account-row:hover:not(:disabled) {
+  background: rgba(20, 22, 26, 0.09);
 }
 
 /* ── Light-background mode ─────────────────────────────────────────────

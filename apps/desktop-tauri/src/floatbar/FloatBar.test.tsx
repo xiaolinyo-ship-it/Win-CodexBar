@@ -1,4 +1,4 @@
-import { act, render, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const tauriMocks = vi.hoisted(() => ({
@@ -11,6 +11,8 @@ const tauriMocks = vi.hoisted(() => ({
   updateSettings: vi.fn(),
   getLocaleStrings: vi.fn(),
   setUiLanguage: vi.fn(),
+  getCodexAccountsState: vi.fn(),
+  codexAccountSwitch: vi.fn(),
 }));
 
 const eventMocks = vi.hoisted(() => ({
@@ -214,6 +216,8 @@ describe("FloatBar", () => {
     tauriMocks.refreshProviders.mockResolvedValue(undefined);
     tauriMocks.refreshProvidersIfStale.mockResolvedValue(undefined);
     tauriMocks.getProviderLocalUsageSummary.mockResolvedValue(null);
+    tauriMocks.getCodexAccountsState.mockResolvedValue({ accounts: [], snapshots: {} });
+    tauriMocks.codexAccountSwitch.mockResolvedValue({});
     tauriMocks.getLocaleStrings.mockResolvedValue(
       buildBundle({
         ResetsInHoursMinutes: "Resets in {}h {}m",
@@ -250,6 +254,115 @@ describe("FloatBar", () => {
     // Highest used (codex, 75%) shows first; display follows showAsUsed.
     expect(titles[0]).toMatch(/Codex: 75% used/);
     expect(titles[1]).toMatch(/Claude: 20% used/);
+  });
+
+  it("keeps Codex compact summary aligned to 5h, weekly, and reset fields", async () => {
+    const resetsAt = new Date(Date.now() + 2 * 60 * 60_000).toISOString();
+    tauriMocks.getCachedProviders.mockResolvedValue([
+      snapshot("codex", "Codex", 25, {
+        resetsAt,
+        secondary: { used: 50 },
+      }),
+    ]);
+    tauriMocks.getSettingsSnapshot.mockResolvedValue(settings());
+
+    const { container } = renderFloatBar(bootstrap());
+
+    await waitFor(() => {
+      const pill = container.querySelector<HTMLElement>(".floatbar__pill");
+      expect(pill?.textContent).toContain("5h");
+      expect(pill?.textContent).toContain("25%");
+      expect(pill?.textContent).toContain("W");
+      expect(pill?.textContent).toContain("50%");
+      expect(pill?.textContent).toContain("D");
+    });
+  });
+
+  it("opens a multi-account popup on hover and switches only the non-active row", async () => {
+    const accounts = [
+      {
+        id: "account-a",
+        nickname: null,
+        emailHint: "a@example.com",
+        authSubject: null,
+        providerAccountId: "a",
+        codexHomePath: "C:/primary",
+        source: "ambient",
+        createdAt: "2026-08-29T00:00:00Z",
+        updatedAt: "2026-08-29T00:00:00Z",
+        lastAuthenticatedAt: null,
+      },
+      {
+        id: "account-b",
+        nickname: null,
+        emailHint: "b@example.com",
+        authSubject: null,
+        providerAccountId: "b",
+        codexHomePath: "C:/secondary",
+        source: "managedByApp",
+        createdAt: "2026-08-29T00:00:00Z",
+        updatedAt: "2026-08-29T00:00:00Z",
+        lastAuthenticatedAt: null,
+      },
+    ] as const;
+    tauriMocks.getCodexAccountsState.mockResolvedValue({
+      accounts,
+      snapshots: {
+        "account-a": {
+          email: "a@example.com",
+          providerAccountId: "a",
+          plan: "plus",
+          allowed: true,
+          limitReached: false,
+          primaryWindow: { usedPercent: 25, resetAt: "2026-08-29T03:00:00Z", limitWindowSeconds: 18_000 },
+          secondaryWindow: { usedPercent: 40, resetAt: "2026-09-04T03:00:00Z", limitWindowSeconds: 604_800 },
+          credits: null,
+          updatedAt: "2026-08-29T00:00:00Z",
+        },
+        "account-b": {
+          email: "b@example.com",
+          providerAccountId: "b",
+          plan: "plus",
+          allowed: true,
+          limitReached: false,
+          primaryWindow: { usedPercent: 60, resetAt: "2026-08-29T04:00:00Z", limitWindowSeconds: 18_000 },
+          secondaryWindow: { usedPercent: 70, resetAt: "2026-09-04T04:00:00Z", limitWindowSeconds: 604_800 },
+          credits: null,
+          updatedAt: "2026-08-29T00:00:00Z",
+        },
+      },
+    });
+    tauriMocks.getCachedProviders.mockResolvedValue([snapshot("codex", "Codex", 25)]);
+    tauriMocks.getSettingsSnapshot.mockResolvedValue(settings());
+
+    const { container } = renderFloatBar(bootstrap());
+    await waitFor(() => {
+      expect(container.querySelector<HTMLElement>(".floatbar")).not.toBeNull();
+    });
+    const bar = container.querySelector<HTMLElement>(".floatbar")!;
+    fireEvent.mouseEnter(bar);
+
+    await waitFor(() => {
+      expect(container.querySelectorAll(".floatbar__account-row")).toHaveLength(2);
+    });
+    expect(container.querySelector(".floatbar__account-row--active")?.textContent).toContain(
+      "a@example.com",
+    );
+
+    fireEvent.click(container.querySelectorAll(".floatbar__account-row")[1]);
+    await waitFor(() => {
+      expect(tauriMocks.codexAccountSwitch).toHaveBeenCalledWith("account-b");
+    });
+
+    const popup = container.querySelector<HTMLElement>(".floatbar__accounts-popup")!;
+    fireEvent.mouseLeave(bar);
+    fireEvent.mouseEnter(popup);
+    await new Promise((resolve) => window.setTimeout(resolve, 260));
+    expect(container.querySelector(".floatbar__accounts-popup")).not.toBeNull();
+    fireEvent.mouseLeave(popup);
+    await waitFor(() => {
+      expect(container.querySelector(".floatbar__accounts-popup")).toBeNull();
+    });
   });
 
   it("uses the selected session window when a weekly window is available", async () => {
