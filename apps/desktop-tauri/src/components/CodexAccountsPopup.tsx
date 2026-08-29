@@ -19,7 +19,7 @@ interface CodexAccountsPopupProps {
 }
 
 function percent(window: CodexUsageWindow | null): string {
-  return window ? `${Math.round(window.usedPercent)}%` : "—";
+  return window ? `${Math.round(window.remainingPercent)}%` : "—";
 }
 
 function resetLabel(window: CodexUsageWindow | null): string {

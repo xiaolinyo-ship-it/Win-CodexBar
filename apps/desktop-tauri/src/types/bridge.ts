@@ -909,6 +909,7 @@ export interface CodexAccount {
 
 export interface CodexUsageWindow {
   usedPercent: number;
+  remainingPercent: number;
   resetAt: string | null;
   limitWindowSeconds: number;
 }

@@ -330,6 +330,7 @@ impl RemovedAccountIdentity {
 #[serde(rename_all = "camelCase")]
 pub struct UsageWindowSnapshot {
     pub used_percent: f64,
+    pub remaining_percent: f64,
     pub reset_at: Option<DateTime<Utc>>,
     pub limit_window_seconds: i64,
 }
@@ -342,6 +343,7 @@ impl UsageWindowSnapshot {
     ) -> Self {
         Self {
             used_percent,
+            remaining_percent: 100.0_f64.max(used_percent) - used_percent,
             reset_at,
             limit_window_seconds,
         }

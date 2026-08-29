@@ -47,7 +47,12 @@ function snapshot(usedPercent: number): CodexAccountUsageSnapshot {
     plan: "free",
     allowed: true,
     limitReached: false,
-    primaryWindow: { usedPercent, resetAt: null, limitWindowSeconds: 3600 },
+    primaryWindow: {
+      usedPercent,
+      remainingPercent: 100 - usedPercent,
+      resetAt: null,
+      limitWindowSeconds: 3600,
+    },
     secondaryWindow: null,
     credits: null,
     updatedAt: "2024-01-01T00:00:00Z",
@@ -122,6 +127,7 @@ describe("CodexAccountsMenu", () => {
       primaryWindow: null,
       secondaryWindow: {
         usedPercent: 42,
+        remainingPercent: 58,
         resetAt: null,
         limitWindowSeconds: 604800,
       },

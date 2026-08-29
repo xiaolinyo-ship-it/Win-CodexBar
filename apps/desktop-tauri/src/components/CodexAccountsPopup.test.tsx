@@ -40,16 +40,25 @@ function account(id: string, extra: Partial<CodexAccount> = {}): CodexAccount {
   };
 }
 
-function snapshot(usedPercent: number): CodexAccountUsageSnapshot {
+function snapshot(
+  primaryUsedPercent: number,
+  weeklyUsedPercent = primaryUsedPercent,
+): CodexAccountUsageSnapshot {
   return {
     email: "account@example.com",
     providerAccountId: null,
     plan: "pro",
     allowed: true,
     limitReached: false,
-    primaryWindow: { usedPercent, resetAt: null, limitWindowSeconds: 18_000 },
+    primaryWindow: {
+      usedPercent: primaryUsedPercent,
+      remainingPercent: 100 - primaryUsedPercent,
+      resetAt: null,
+      limitWindowSeconds: 18_000,
+    },
     secondaryWindow: {
-      usedPercent,
+      usedPercent: weeklyUsedPercent,
+      remainingPercent: 100 - weeklyUsedPercent,
       resetAt: "2026-09-04T03:00:00Z",
       limitWindowSeconds: 604_800,
     },
@@ -97,6 +106,30 @@ describe("CodexAccountsPopup", () => {
     expect(screen.getByText("a-very-long-account-identifier-that-must-stay-clamped@example.com")).toBeDefined();
     expect(container.querySelectorAll("[title]")).toHaveLength(0);
     expect(rows[2].querySelector(".floatbar__account-name")).not.toBeNull();
+  });
+
+  it("renders remaining percentages from each window instead of used percentages", async () => {
+    tauriMocks.getCodexAccountsState.mockResolvedValue({
+      accounts: [account("a"), account("b")],
+      snapshots: {
+        a: snapshot(0, 67),
+        b: snapshot(67, 0),
+      },
+    });
+    const { container } = render(
+      <LocaleProvider>
+        <CodexAccountsPopup hideEmail={false} />
+      </LocaleProvider>,
+    );
+
+    await screen.findByText("account-a@example.com");
+    const rows = container.querySelectorAll(".floatbar__account-row");
+    expect(rows[0].textContent).toContain("5h 100%");
+    expect(rows[0].textContent).toContain("W 33%");
+    expect(rows[1].textContent).toContain("5h 33%");
+    expect(rows[1].textContent).toContain("W 100%");
+    expect(rows[0].textContent).not.toContain("5h 0%");
+    expect(rows[0].textContent).not.toContain("W 67%");
   });
 
   it("does not switch the active account and calls the existing switch once for another row", async () => {
