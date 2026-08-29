@@ -205,6 +205,16 @@ body.floatbar-window #root {
   font-variant-numeric: tabular-nums;
   line-height: 1;
 }
+.floatbar__status {
+  max-width: calc(84px * var(--floatbar-scale, 1));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.86em;
+  font-weight: 500;
+  opacity: 0.78;
+  line-height: 1;
+}
 .floatbar--vertical .floatbar__text {
   flex-direction: column;
   align-items: center;

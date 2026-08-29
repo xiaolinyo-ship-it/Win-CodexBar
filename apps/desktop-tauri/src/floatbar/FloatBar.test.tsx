@@ -92,6 +92,7 @@ function snapshot(
       resetsAt?: string | null;
       resetDescription?: string | null;
     };
+    trayStatusLabel?: string | null;
   } = {},
 ): ProviderUsageSnapshot {
   const primary = rateWindow(used, opts);
@@ -121,7 +122,7 @@ function snapshot(
     error: opts.error ?? null,
     pace: null,
     accountOrganization: null,
-    trayStatusLabel: null,
+    trayStatusLabel: opts.trayStatusLabel ?? null,
   };
 }
 
@@ -256,12 +257,13 @@ describe("FloatBar", () => {
     expect(titles[1]).toMatch(/Claude: 20% used/);
   });
 
-  it("keeps Codex compact summary aligned to 5h, weekly, and reset fields", async () => {
+  it("keeps the Codex bar limited to weekly, monthly, reset, and task status fields", async () => {
     const resetsAt = new Date(Date.now() + 2 * 60 * 60_000).toISOString();
     tauriMocks.getCachedProviders.mockResolvedValue([
       snapshot("codex", "Codex", 25, {
         resetsAt,
         secondary: { used: 50 },
+        trayStatusLabel: "idle",
       }),
     ]);
     tauriMocks.getSettingsSnapshot.mockResolvedValue(settings());
@@ -270,11 +272,14 @@ describe("FloatBar", () => {
 
     await waitFor(() => {
       const pill = container.querySelector<HTMLElement>(".floatbar__pill");
-      expect(pill?.textContent).toContain("5h");
-      expect(pill?.textContent).toContain("25%");
       expect(pill?.textContent).toContain("W");
       expect(pill?.textContent).toContain("50%");
+      expect(pill?.textContent).toContain("M");
+      expect(pill?.textContent).toContain("—");
       expect(pill?.textContent).toContain("D");
+      expect(pill?.textContent).toContain("idle");
+      expect(pill?.textContent).not.toContain("5h");
+      expect(pill?.textContent).not.toContain("Codex");
     });
   });
 
