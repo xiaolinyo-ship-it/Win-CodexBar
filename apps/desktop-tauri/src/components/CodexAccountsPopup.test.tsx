@@ -99,16 +99,34 @@ describe("CodexAccountsPopup", () => {
   it("renders all three real account rows without a tooltip title", async () => {
     const { container } = renderPopup();
 
-    await screen.findByText("account-a@example.com");
+    await screen.findByText("account-a");
     const rows = container.querySelectorAll(".floatbar__account-row");
     expect(rows).toHaveLength(3);
-    expect(screen.getByText("account-b@example.com")).toBeDefined();
-    expect(screen.getByText("a-very-long-account-identifier-that-must-stay-clamped@example.com")).toBeDefined();
+    expect(screen.getByText("account-b")).toBeDefined();
+    expect(screen.getByText("a-very-long-account-identifier-that-must-stay-clamped")).toBeDefined();
     expect(container.querySelectorAll("[title]")).toHaveLength(0);
     expect(rows[2].querySelector(".floatbar__account-name")).not.toBeNull();
     expect(rows[0].textContent).toContain("到期 —");
     expect(rows[1].textContent).toContain("到期 —");
     expect(rows[2].textContent).toContain("到期 —");
+    expect(rows[0].textContent).not.toContain("@example.com");
+  });
+
+  it("renders a trusted account expiry metadata value without reusing reset dates", async () => {
+    tauriMocks.getCodexAccountsState.mockResolvedValue({
+      accounts: [account("a", { expiresAt: "2026-08-26T00:00:00Z" }), account("b")],
+      snapshots: { a: snapshot(10), b: snapshot(20) },
+    });
+    const { container } = render(
+      <LocaleProvider>
+        <CodexAccountsPopup hideEmail={false} />
+      </LocaleProvider>,
+    );
+
+    await screen.findByText("account-a");
+    const rows = container.querySelectorAll(".floatbar__account-row");
+    expect(rows[0].textContent).toContain("到期 08.26");
+    expect(rows[1].textContent).toContain("到期 —");
   });
 
   it("renders remaining percentages from each window instead of used percentages", async () => {
@@ -125,7 +143,7 @@ describe("CodexAccountsPopup", () => {
       </LocaleProvider>,
     );
 
-    await screen.findByText("account-a@example.com");
+    await screen.findByText("account-a");
     const rows = container.querySelectorAll(".floatbar__account-row");
     expect(rows[0].textContent).toContain("5h 100%");
     expect(rows[0].textContent).toContain("W 33%");
@@ -137,7 +155,7 @@ describe("CodexAccountsPopup", () => {
 
   it("does not switch the active account and calls the existing switch once for another row", async () => {
     const { container } = renderPopup();
-    await screen.findByText("account-a@example.com");
+    await screen.findByText("account-a");
 
     const rows = container.querySelectorAll<HTMLButtonElement>(".floatbar__account-row");
     fireEvent.click(rows[0]);

@@ -1,4 +1,5 @@
 import { useCallback, useEffect } from "react";
+import type { CSSProperties } from "react";
 import { resizeCodexAccountsPopup } from "./api";
 import CodexAccountsPopup from "../components/CodexAccountsPopup";
 import type { BootstrapState } from "../types/bridge";
@@ -18,8 +19,10 @@ export default function CodexAccountsPopupWindow({
       Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0
         ? window.devicePixelRatio
         : 1;
-    const width = Math.ceil(Math.ceil(rect.width + 2) * dpr);
-    const height = Math.ceil(Math.ceil(rect.height + 2) * dpr);
+    // The popup element is the complete visual surface. Matching the native
+    // window to this rect avoids transparent over-height at the bottom edge.
+    const width = Math.ceil(rect.width * dpr);
+    const height = Math.ceil(rect.height * dpr);
     void resizeCodexAccountsPopup(width, height).catch(() => {});
   }, []);
   useEffect(() => {
@@ -49,8 +52,13 @@ export default function CodexAccountsPopupWindow({
     };
   }, [resizeToContent]);
 
+  const scale = Math.max(0.75, Math.min(2, state.settings.floatBarScale / 100));
+
   return (
-    <div className="accounts-popup-window-root">
+    <div
+      className="accounts-popup-window-root"
+      style={{ "--floatbar-scale": scale } as CSSProperties}
+    >
       <CodexAccountsPopup hideEmail={state.settings.hidePersonalInfo} />
     </div>
   );

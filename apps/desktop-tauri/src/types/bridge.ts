@@ -905,6 +905,8 @@ export interface CodexAccount {
   createdAt: string;
   updatedAt: string;
   lastAuthenticatedAt: string | null;
+  /** Optional trusted account metadata; never inferred from quota reset/auth expiry. */
+  expiresAt?: string | null;
 }
 
 export interface CodexUsageWindow {

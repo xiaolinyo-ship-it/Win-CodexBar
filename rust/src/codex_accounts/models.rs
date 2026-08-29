@@ -105,6 +105,9 @@ pub struct CodexAccount {
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     pub last_authenticated_at: Option<DateTime<Utc>>,
+    /// Optional non-sensitive account metadata; never inferred from quota or auth expiry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<DateTime<Utc>>,
 }
 
 impl CodexAccount {
@@ -132,6 +135,7 @@ impl CodexAccount {
             created_at,
             updated_at,
             last_authenticated_at,
+            expires_at: None,
         }
     }
 
@@ -251,6 +255,9 @@ impl CodexAccount {
             (Some(a), Some(b)) => Some(a.max(b)),
             (a, b) => a.or(b),
         };
+        if self.expires_at.is_none() {
+            self.expires_at = other.expires_at;
+        }
     }
 }
 

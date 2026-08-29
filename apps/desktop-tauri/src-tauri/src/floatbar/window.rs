@@ -350,18 +350,20 @@ fn accounts_popup_position(
     let work_top = i64::from(work_area_position.y);
     let work_right = work_left + i64::from(work_area_size.width);
     let work_bottom = work_top + i64::from(work_area_size.height);
-    let max_x = (work_right - i64::from(popup_size.width)).max(work_left);
-    let max_y = (work_bottom - i64::from(popup_size.height)).max(work_top);
-    let popup_x = floatbar_center_x.clamp(work_left, max_x);
-    // When the FloatBar overlaps the reserved taskbar strip, use the actual
-    // work-area bottom as the popup anchor so its lower edge hugs the
-    // taskbar's upper edge. Floating bars remain anchored above the bar.
-    let anchor_y = if i64::from(floatbar_position.y) + i64::from(floatbar_size.height) > work_bottom
-    {
-        work_bottom
+    let anchor_y = i64::from(floatbar_position.y);
+    // A taskbar-style FloatBar may sit in the reserved strip below the work
+    // area. In that case the popup is still safe when it ends at the real bar
+    // top, so the vertical clamp must not pull it back up to work_bottom.
+    let max_y = if anchor_y > work_bottom {
+        (anchor_y - i64::from(popup_size.height)).max(work_top)
     } else {
-        i64::from(floatbar_position.y)
+        (work_bottom - i64::from(popup_size.height)).max(work_top)
     };
+    let max_x = (work_right - i64::from(popup_size.width)).max(work_left);
+    let popup_x = floatbar_center_x.clamp(work_left, max_x);
+    // Anchor to the real FloatBar top in both taskbar and floating modes. This
+    // keeps the popup bottom aligned with the visible bar, without changing
+    // the main FloatBar geometry.
     let popup_y = (anchor_y - i64::from(popup_size.height) - i64::from(gap)).clamp(work_top, max_y);
     PhysicalPosition::new(popup_x as i32, popup_y as i32)
 }
@@ -941,7 +943,7 @@ mod tests {
     }
 
     #[test]
-    fn accounts_popup_is_centered_and_hugs_taskbar_work_area_edge() {
+    fn accounts_popup_is_centered_and_hugs_floatbar_top() {
         assert_eq!(
             accounts_popup_position(
                 PhysicalPosition::new(105, 863),
@@ -951,7 +953,7 @@ mod tests {
                 PhysicalSize::new(1_440, 852),
                 ACCOUNTS_POPUP_GAP,
             ),
-            PhysicalPosition::new(7, 692)
+            PhysicalPosition::new(7, 703)
         );
     }
 

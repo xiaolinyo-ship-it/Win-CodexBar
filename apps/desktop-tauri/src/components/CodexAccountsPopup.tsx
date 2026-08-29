@@ -31,14 +31,22 @@ function resetLabel(window: CodexUsageWindow | null): string {
   return `${month}.${day}`;
 }
 
-function expiryLabel(): string {
-  // The Codex account usage bridge currently exposes no subscription-expiry
-  // field. Never reuse a quota reset or OAuth token expiry as account expiry.
-  return "到期 —";
+function expiryLabel(expiresAt: string | null | undefined): string {
+  // This is account metadata, not a quota reset or OAuth token expiry.
+  // Keep the missing state explicit until a trusted date is supplied.
+  if (!expiresAt) return "到期 —";
+  const match = expiresAt.trim().match(/^(\d{4})-(\d{2})-(\d{2})(?:$|T)/);
+  if (!match) return "到期 —";
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return "到期 —";
+  return `到期 ${match[2]}.${match[3]}`;
 }
 
 function accountLabel(account: CodexAccount): string {
-  return account.nickname ?? account.emailHint ?? account.authSubject ?? account.id;
+  const value = account.nickname ?? account.emailHint ?? account.authSubject ?? account.id;
+  const at = value.indexOf("@");
+  return at > 0 ? value.slice(0, at) : value;
 }
 
 /**
@@ -136,7 +144,7 @@ export default function CodexAccountsPopup({ hideEmail }: CodexAccountsPopupProp
                   <span>W</span> {percent(weekly)}
                 </span>
                 <span className="floatbar__account-reset">{resetLabel(weekly)}</span>
-                <span className="floatbar__account-expiry">{expiryLabel()}</span>
+                <span className="floatbar__account-expiry">{expiryLabel(account.expiresAt)}</span>
               </span>
             </button>
           );
