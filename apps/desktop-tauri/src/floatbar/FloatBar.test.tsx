@@ -336,6 +336,18 @@ describe("FloatBar", () => {
         updatedAt: "2026-08-29T00:00:00Z",
         lastAuthenticatedAt: null,
       },
+      {
+        id: "account-c",
+        nickname: null,
+        emailHint: "c@example.com",
+        authSubject: null,
+        providerAccountId: "c",
+        codexHomePath: "C:/third",
+        source: "managedByApp",
+        createdAt: "2026-08-29T00:00:00Z",
+        updatedAt: "2026-08-29T00:00:00Z",
+        lastAuthenticatedAt: null,
+      },
     ] as const;
     tauriMocks.getCodexAccountsState.mockResolvedValue({
       accounts,
@@ -362,6 +374,17 @@ describe("FloatBar", () => {
           credits: null,
           updatedAt: "2026-08-29T00:00:00Z",
         },
+        "account-c": {
+          email: "c@example.com",
+          providerAccountId: "c",
+          plan: "plus",
+          allowed: true,
+          limitReached: false,
+          primaryWindow: { usedPercent: 35, resetAt: "2026-08-29T05:00:00Z", limitWindowSeconds: 18_000 },
+          secondaryWindow: { usedPercent: 45, resetAt: "2026-09-04T05:00:00Z", limitWindowSeconds: 604_800 },
+          credits: null,
+          updatedAt: "2026-08-29T00:00:00Z",
+        },
       },
     });
     tauriMocks.getCachedProviders.mockResolvedValue([snapshot("codex", "Codex", 25)]);
@@ -376,10 +399,19 @@ describe("FloatBar", () => {
     fireEvent.mouseEnter(bar);
 
     await waitFor(() => {
-      expect(container.querySelectorAll(".floatbar__account-row")).toHaveLength(2);
+      expect(container.querySelectorAll(".floatbar__account-row")).toHaveLength(3);
     });
     expect(container.querySelector(".floatbar__accounts-heading")).toBeNull();
     expect(container.querySelector(".floatbar__accounts-count")).toBeNull();
+    expect(container.querySelector(".floatbar__accounts-popup")?.textContent).toContain(
+      "c@example.com",
+    );
+    expect(container.querySelector(".floatbar__accounts-popup")?.textContent).toContain(
+      "09.04",
+    );
+    expect(container.querySelector(".floatbar__accounts-popup")?.textContent).not.toContain(
+      "D ",
+    );
     expect(container.querySelector(".floatbar__account-row--active")?.textContent).toContain(
       "a@example.com",
     );

@@ -26,12 +26,9 @@ function resetLabel(window: CodexUsageWindow | null): string {
   if (!window?.resetAt) return "—";
   const date = new Date(window.resetAt);
   if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString(undefined, {
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${month}.${day}`;
 }
 
 function accountLabel(account: CodexAccount): string {
@@ -133,7 +130,7 @@ export default function CodexAccountsPopup({ hideEmail }: CodexAccountsPopupProp
                 <span className="floatbar__account-metric">
                   <span>W</span> {percent(weekly)}
                 </span>
-                <span className="floatbar__account-reset">D {resetLabel(primary)}</span>
+                <span className="floatbar__account-reset">{resetLabel(weekly)}</span>
               </span>
             </button>
           );
