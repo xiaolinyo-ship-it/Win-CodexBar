@@ -18,8 +18,8 @@ export default function CodexAccountsPopupWindow({
       Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0
         ? window.devicePixelRatio
         : 1;
-    const width = Math.ceil(Math.ceil(rect.width + 8) * dpr);
-    const height = Math.ceil(Math.ceil(rect.height + 8) * dpr);
+    const width = Math.ceil(Math.ceil(rect.width + 2) * dpr);
+    const height = Math.ceil(Math.ceil(rect.height + 2) * dpr);
     void resizeCodexAccountsPopup(width, height).catch(() => {});
   }, []);
   useEffect(() => {

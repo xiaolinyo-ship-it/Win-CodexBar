@@ -261,11 +261,11 @@ body.accounts-popup-window .floatbar__accounts-popup {
   display: flex;
   flex-direction: column;
   gap: calc(1px * var(--floatbar-scale, 1));
-  width: min(420px, calc(100vw - 16px));
+  width: fit-content;
   max-width: calc(100vw - 16px);
   height: max-content;
   max-height: none;
-  padding: calc(4px * var(--floatbar-scale, 1));
+  padding: calc(3px * var(--floatbar-scale, 1));
   box-sizing: border-box;
   overflow: visible;
   border: 1px solid rgba(255, 255, 255, 0.18);
@@ -280,16 +280,20 @@ body.accounts-popup-window .floatbar__accounts-popup {
   display: flex;
   flex-direction: column;
   gap: calc(1px * var(--floatbar-scale, 1));
+  width: fit-content;
+  max-width: 100%;
   min-width: 0;
 }
 .floatbar__account-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(128px, 168px) max-content;
   align-items: center;
-  gap: calc(8px * var(--floatbar-scale, 1));
-  width: 100%;
+  gap: calc(6px * var(--floatbar-scale, 1));
+  width: max-content;
+  max-width: 100%;
   min-width: 0;
   box-sizing: border-box;
-  padding: calc(3px * var(--floatbar-scale, 1)) calc(6px * var(--floatbar-scale, 1));
+  padding: calc(2px * var(--floatbar-scale, 1)) calc(5px * var(--floatbar-scale, 1));
   border: 1px solid transparent;
   border-radius: calc(8px * var(--floatbar-scale, 1));
   background: rgba(255, 255, 255, 0.055);
@@ -318,7 +322,8 @@ body.accounts-popup-window .floatbar__accounts-popup {
 }
 .floatbar__account-header {
   gap: calc(5px * var(--floatbar-scale, 1));
-  flex: 1 1 0;
+  width: 100%;
+  max-width: 100%;
   overflow: hidden;
 }
 .floatbar__account-active-dot {
@@ -347,8 +352,7 @@ body.accounts-popup-window .floatbar__accounts-popup {
   white-space: nowrap;
 }
 .floatbar__account-metrics {
-  flex: 0 0 auto;
-  gap: calc(7px * var(--floatbar-scale, 1));
+  gap: calc(6px * var(--floatbar-scale, 1));
   padding-left: 0;
   color: #9be8b5;
   font-size: calc(10px * var(--floatbar-scale, 1));
@@ -356,11 +360,13 @@ body.accounts-popup-window .floatbar__accounts-popup {
   white-space: nowrap;
 }
 .floatbar__account-metric span,
-.floatbar__account-reset {
+.floatbar__account-reset,
+.floatbar__account-expiry {
   color: rgba(245, 248, 252, 0.6);
-  font-size: 0.82em;
+  font-size: inherit;
 }
-.floatbar__account-reset {
+.floatbar__account-reset,
+.floatbar__account-expiry {
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -391,7 +397,8 @@ body.accounts-popup-window .floatbar__accounts-popup {
 }
 .floatbar--light-bg .floatbar__account-source,
 .floatbar--light-bg .floatbar__account-metric span,
-.floatbar--light-bg .floatbar__account-reset {
+.floatbar--light-bg .floatbar__account-reset,
+.floatbar--light-bg .floatbar__account-expiry {
   color: rgba(20, 22, 26, 0.56);
 }
 .floatbar--light-bg .floatbar__account-row {

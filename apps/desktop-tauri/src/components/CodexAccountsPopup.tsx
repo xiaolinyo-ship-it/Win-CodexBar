@@ -31,6 +31,12 @@ function resetLabel(window: CodexUsageWindow | null): string {
   return `${month}.${day}`;
 }
 
+function expiryLabel(): string {
+  // The Codex account usage bridge currently exposes no subscription-expiry
+  // field. Never reuse a quota reset or OAuth token expiry as account expiry.
+  return "到期 —";
+}
+
 function accountLabel(account: CodexAccount): string {
   return account.nickname ?? account.emailHint ?? account.authSubject ?? account.id;
 }
@@ -130,6 +136,7 @@ export default function CodexAccountsPopup({ hideEmail }: CodexAccountsPopupProp
                   <span>W</span> {percent(weekly)}
                 </span>
                 <span className="floatbar__account-reset">{resetLabel(weekly)}</span>
+                <span className="floatbar__account-expiry">{expiryLabel()}</span>
               </span>
             </button>
           );

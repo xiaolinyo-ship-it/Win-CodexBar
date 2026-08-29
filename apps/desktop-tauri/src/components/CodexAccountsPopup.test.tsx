@@ -106,6 +106,9 @@ describe("CodexAccountsPopup", () => {
     expect(screen.getByText("a-very-long-account-identifier-that-must-stay-clamped@example.com")).toBeDefined();
     expect(container.querySelectorAll("[title]")).toHaveLength(0);
     expect(rows[2].querySelector(".floatbar__account-name")).not.toBeNull();
+    expect(rows[0].textContent).toContain("到期 —");
+    expect(rows[1].textContent).toContain("到期 —");
+    expect(rows[2].textContent).toContain("到期 —");
   });
 
   it("renders remaining percentages from each window instead of used percentages", async () => {
