@@ -282,11 +282,31 @@ describe("FloatBar", () => {
       expect(pill?.textContent).toContain("W");
       expect(pill?.textContent).toContain("50%");
       expect(pill?.textContent).toMatch(/\d{2}\.\d{2}/);
-      expect(pill?.textContent).toContain("执行中");
+      expect(pill?.textContent).toContain("思考中");
       expect(pill?.textContent).not.toContain("M");
       expect(pill?.textContent).not.toContain("D");
       expect(pill?.textContent).not.toContain("resets in");
       expect(pill?.textContent).not.toContain("Codex");
+    });
+  });
+
+  it("maps an idle Codex session to the idle task status", async () => {
+    tauriMocks.getCachedProviders.mockResolvedValue([
+      snapshot("codex", "Codex", 25, {
+        resetsAt: new Date(Date.now() + 2 * 60 * 60_000).toISOString(),
+        secondary: { used: 50, resetsAt: "2026-09-04T03:00:00Z" },
+      }),
+    ]);
+    tauriMocks.listAgentSessions.mockResolvedValue({
+      status: "hosts",
+      hosts: [{ host: "local", sessions: [{ provider: "codex", state: "idle" }] }],
+    });
+    tauriMocks.getSettingsSnapshot.mockResolvedValue(settings());
+
+    const { container } = renderFloatBar(bootstrap());
+
+    await waitFor(() => {
+      expect(container.querySelector(".floatbar__pill")?.textContent).toContain("空闲");
     });
   });
 

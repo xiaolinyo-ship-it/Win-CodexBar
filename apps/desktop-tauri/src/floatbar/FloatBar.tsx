@@ -276,7 +276,7 @@ function ProviderPill({
     ? "—"
     : compactResetDate(provider.secondary.resetsAt);
   const codexTaskStatus = codexTaskState === "active"
-    ? "执行中"
+    ? "思考中"
     : codexTaskState === "idle"
       ? "空闲"
       : "—";
