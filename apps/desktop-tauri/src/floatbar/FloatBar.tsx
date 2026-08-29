@@ -67,6 +67,16 @@ function inlineResetTime(resetText: string): string {
     .trim();
 }
 
+function compactResetDate(resetAt: string | null): string {
+  if (!resetAt) return "—";
+  const timestamp = Date.parse(resetAt);
+  if (!Number.isFinite(timestamp)) return "—";
+  const date = new Date(timestamp);
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${month}.${day}`;
+}
+
 type FloatBarCostSummary = {
   key: string;
   providerId: string;
@@ -207,22 +217,15 @@ function ProviderPill({
   const iconSize = Math.round(11 * scale);
   const resetIconSize = Math.round(10 * scale);
 
+  const codexPrimaryPercent = provider.error
+    ? "—"
+    : `${Math.round(provider.primary.remainingPercent)}%`;
   const codexWeeklyPercent = provider.error || !provider.secondary
     ? "—"
     : `${Math.round(provider.secondary.remainingPercent)}%`;
-  const codexMonthlyWindow = provider.tertiary && (
-    provider.tertiaryLabel?.trim().toLowerCase() === "monthly"
-      || provider.tertiary.windowMinutes === 30 * 24 * 60
-  )
-    ? provider.tertiary
-    : provider.extraRateWindows.find((extra) => {
-        const label = `${extra.id} ${extra.title}`.toLowerCase();
-        return label.includes("monthly") || extra.window.windowMinutes === 30 * 24 * 60;
-      })?.window ?? null;
-  const codexMonthlyPercent = provider.error || !codexMonthlyWindow
+  const codexWeeklyReset = provider.error || !provider.secondary
     ? "—"
-    : `${Math.round(codexMonthlyWindow.remainingPercent)}%`;
-  const codexPrimaryReset = primaryResetText ? inlineResetTime(primaryResetText) : "—";
+    : compactResetDate(provider.secondary.resetsAt);
   const codexTaskStatus = provider.trayStatusLabel?.trim() || "—";
 
   return (
@@ -239,22 +242,21 @@ function ProviderPill({
         {codexDetailed ? (
           <>
             <span className="floatbar__metric" data-tauri-drag-region>
+              <span className="floatbar__metric-label" data-tauri-drag-region>5h</span>
+              <span className="floatbar__pct" data-tauri-drag-region>{codexPrimaryPercent}</span>
+            </span>
+            <span className="floatbar__metric" data-tauri-drag-region>
               <span className="floatbar__metric-label" data-tauri-drag-region>W</span>
               <span className="floatbar__pct" data-tauri-drag-region>{codexWeeklyPercent}</span>
             </span>
-            <span className="floatbar__metric" data-tauri-drag-region>
-              <span className="floatbar__metric-label" data-tauri-drag-region>M</span>
-              <span className="floatbar__pct" data-tauri-drag-region>{codexMonthlyPercent}</span>
-            </span>
             <span
               className="floatbar__reset"
-              title={primaryResetText ?? undefined}
-              aria-label={primaryResetText ?? undefined}
+              title={provider.secondary?.resetDescription ?? undefined}
+              aria-label={provider.secondary?.resetDescription ?? codexWeeklyReset}
               data-tauri-drag-region
             >
-              <span className="floatbar__metric-label" data-tauri-drag-region>D</span>
               <span className="floatbar__reset-time" data-tauri-drag-region>
-                {codexPrimaryReset}
+                {codexWeeklyReset}
               </span>
             </span>
             <span className="floatbar__status" data-tauri-drag-region>

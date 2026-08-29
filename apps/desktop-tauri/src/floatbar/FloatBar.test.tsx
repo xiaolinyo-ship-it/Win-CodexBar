@@ -257,12 +257,13 @@ describe("FloatBar", () => {
     expect(titles[1]).toMatch(/Claude: 20% used/);
   });
 
-  it("keeps the Codex bar limited to weekly, monthly, reset, and task status fields", async () => {
+  it("keeps the Codex bar aligned to 5h, weekly, weekly reset date, and task status", async () => {
     const resetsAt = new Date(Date.now() + 2 * 60 * 60_000).toISOString();
+    const weeklyResetsAt = "2026-09-04T03:00:00Z";
     tauriMocks.getCachedProviders.mockResolvedValue([
       snapshot("codex", "Codex", 25, {
         resetsAt,
-        secondary: { used: 50 },
+        secondary: { used: 50, resetsAt: weeklyResetsAt },
         trayStatusLabel: "idle",
       }),
     ]);
@@ -272,13 +273,15 @@ describe("FloatBar", () => {
 
     await waitFor(() => {
       const pill = container.querySelector<HTMLElement>(".floatbar__pill");
+      expect(pill?.textContent).toContain("5h");
+      expect(pill?.textContent).toContain("75%");
       expect(pill?.textContent).toContain("W");
       expect(pill?.textContent).toContain("50%");
-      expect(pill?.textContent).toContain("M");
-      expect(pill?.textContent).toContain("—");
-      expect(pill?.textContent).toContain("D");
+      expect(pill?.textContent).toMatch(/\d{2}\.\d{2}/);
       expect(pill?.textContent).toContain("idle");
-      expect(pill?.textContent).not.toContain("5h");
+      expect(pill?.textContent).not.toContain("M");
+      expect(pill?.textContent).not.toContain("D");
+      expect(pill?.textContent).not.toContain("resets in");
       expect(pill?.textContent).not.toContain("Codex");
     });
   });
