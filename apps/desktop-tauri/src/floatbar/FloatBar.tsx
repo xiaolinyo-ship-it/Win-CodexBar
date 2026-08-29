@@ -15,6 +15,7 @@ import { useProviders } from "../hooks/useProviders";
 import {
   getProviderLocalUsageSummary,
   getSettingsSnapshot,
+  listAgentSessions,
   refreshProvidersIfStale,
 } from "../lib/tauri";
 import { ProviderIcon } from "../components/providers/ProviderIcon";
@@ -22,6 +23,7 @@ import { getProviderIcon } from "../components/providers/providerIcons";
 import CodexAccountsPopup from "../components/CodexAccountsPopup";
 import type {
   BootstrapState,
+  AgentSessionDiscoveryResult,
   ProviderLocalUsageSummary,
   ProviderUsageSnapshot,
   SettingsSnapshot,
@@ -75,6 +77,51 @@ function compactResetDate(resetAt: string | null): string {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${month}.${day}`;
+}
+
+type CodexTaskState = "active" | "idle";
+
+function codexTaskStateFromSessions(
+  result: AgentSessionDiscoveryResult,
+): CodexTaskState | null {
+  if (result.status !== "hosts") return null;
+  const sessions = result.hosts
+    .flatMap((host) => host.sessions)
+    .filter((session) => session.provider === "codex");
+  if (sessions.length === 0) return null;
+  return sessions.some((session) => session.state === "active") ? "active" : "idle";
+}
+
+function useCodexTaskState(enabled: boolean): CodexTaskState | null {
+  const [state, setState] = useState<CodexTaskState | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!enabled) {
+      setState(null);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const refresh = () => {
+      void listAgentSessions()
+        .then((result) => {
+          if (!cancelled) setState(codexTaskStateFromSessions(result));
+        })
+        .catch(() => {
+          if (!cancelled) setState(null);
+        });
+    };
+    refresh();
+    const interval = window.setInterval(refresh, 2_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, [enabled]);
+
+  return state;
 }
 
 type FloatBarCostSummary = {
@@ -170,6 +217,7 @@ function CostPill({
  */
 function ProviderPill({
   provider,
+  codexTaskState,
   highRemaining,
   critRemaining,
   showAsUsed,
@@ -180,6 +228,7 @@ function ProviderPill({
   remainingSuffix,
 }: {
   provider: ProviderUsageSnapshot;
+  codexTaskState: CodexTaskState | null;
   highRemaining: number;
   critRemaining: number;
   showAsUsed: boolean;
@@ -226,7 +275,11 @@ function ProviderPill({
   const codexWeeklyReset = provider.error || !provider.secondary
     ? "—"
     : compactResetDate(provider.secondary.resetsAt);
-  const codexTaskStatus = provider.trayStatusLabel?.trim() || "—";
+  const codexTaskStatus = codexTaskState === "active"
+    ? "执行中"
+    : codexTaskState === "idle"
+      ? "空闲"
+      : "—";
 
   return (
     <div
@@ -397,6 +450,9 @@ export default function FloatBar({ state }: { state: BootstrapState }) {
         b.selectedMetric.usedPercent - a.selectedMetric.usedPercent,
     );
   }, [providers, settings.enabledProviders, filterIds]);
+  const codexTaskState = useCodexTaskState(
+    visible.some((provider) => provider.providerId === "codex"),
+  );
 
   const visibleCostTargets = useMemo<FloatBarCostTarget[]>(
     () =>
@@ -560,6 +616,7 @@ export default function FloatBar({ state }: { state: BootstrapState }) {
               <ProviderPill
                 key={providerCostKey(p)}
                 provider={p}
+                codexTaskState={codexTaskState}
                 highRemaining={highRemaining}
                 critRemaining={critRemaining}
                 showAsUsed={settings.showAsUsed}

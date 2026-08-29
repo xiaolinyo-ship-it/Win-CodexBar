@@ -5,6 +5,7 @@ const tauriMocks = vi.hoisted(() => ({
   getCachedProviders: vi.fn(),
   getProviderChartData: vi.fn(),
   getProviderLocalUsageSummary: vi.fn(),
+  listAgentSessions: vi.fn(),
   refreshProviders: vi.fn(),
   refreshProvidersIfStale: vi.fn(),
   getSettingsSnapshot: vi.fn(),
@@ -92,7 +93,6 @@ function snapshot(
       resetsAt?: string | null;
       resetDescription?: string | null;
     };
-    trayStatusLabel?: string | null;
   } = {},
 ): ProviderUsageSnapshot {
   const primary = rateWindow(used, opts);
@@ -122,7 +122,7 @@ function snapshot(
     error: opts.error ?? null,
     pace: null,
     accountOrganization: null,
-    trayStatusLabel: opts.trayStatusLabel ?? null,
+    trayStatusLabel: null,
   };
 }
 
@@ -217,6 +217,7 @@ describe("FloatBar", () => {
     tauriMocks.refreshProviders.mockResolvedValue(undefined);
     tauriMocks.refreshProvidersIfStale.mockResolvedValue(undefined);
     tauriMocks.getProviderLocalUsageSummary.mockResolvedValue(null);
+    tauriMocks.listAgentSessions.mockResolvedValue({ status: "disabled" });
     tauriMocks.getCodexAccountsState.mockResolvedValue({ accounts: [], snapshots: {} });
     tauriMocks.codexAccountSwitch.mockResolvedValue({});
     tauriMocks.getLocaleStrings.mockResolvedValue(
@@ -264,9 +265,12 @@ describe("FloatBar", () => {
       snapshot("codex", "Codex", 25, {
         resetsAt,
         secondary: { used: 50, resetsAt: weeklyResetsAt },
-        trayStatusLabel: "idle",
       }),
     ]);
+    tauriMocks.listAgentSessions.mockResolvedValue({
+      status: "hosts",
+      hosts: [{ host: "local", sessions: [{ provider: "codex", state: "active" }] }],
+    });
     tauriMocks.getSettingsSnapshot.mockResolvedValue(settings());
 
     const { container } = renderFloatBar(bootstrap());
@@ -278,7 +282,7 @@ describe("FloatBar", () => {
       expect(pill?.textContent).toContain("W");
       expect(pill?.textContent).toContain("50%");
       expect(pill?.textContent).toMatch(/\d{2}\.\d{2}/);
-      expect(pill?.textContent).toContain("idle");
+      expect(pill?.textContent).toContain("执行中");
       expect(pill?.textContent).not.toContain("M");
       expect(pill?.textContent).not.toContain("D");
       expect(pill?.textContent).not.toContain("resets in");
