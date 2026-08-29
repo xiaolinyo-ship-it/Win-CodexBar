@@ -340,11 +340,14 @@ describe("FloatBar", () => {
       expect(container.querySelector<HTMLElement>(".floatbar")).not.toBeNull();
     });
     const bar = container.querySelector<HTMLElement>(".floatbar")!;
+    expect(container.querySelector(".floatbar__accounts-popup")).toBeNull();
     fireEvent.mouseEnter(bar);
 
     await waitFor(() => {
       expect(container.querySelectorAll(".floatbar__account-row")).toHaveLength(2);
     });
+    expect(container.querySelector(".floatbar__accounts-heading")).toBeNull();
+    expect(container.querySelector(".floatbar__accounts-count")).toBeNull();
     expect(container.querySelector(".floatbar__account-row--active")?.textContent).toContain(
       "a@example.com",
     );

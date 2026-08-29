@@ -227,10 +227,11 @@ body.floatbar-window #root {
 .floatbar__accounts-popup {
   display: flex;
   flex-direction: column;
-  gap: calc(5px * var(--floatbar-scale, 1));
-  width: min(420px, calc(100vw - 16px));
+  gap: calc(3px * var(--floatbar-scale, 1));
+  width: min(360px, calc(100vw - 16px));
   max-height: 50vh;
-  padding: calc(8px * var(--floatbar-scale, 1));
+  padding: calc(5px * var(--floatbar-scale, 1));
+  box-sizing: border-box;
   overflow: auto;
   border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: calc(12px * var(--floatbar-scale, 1));
@@ -240,23 +241,6 @@ body.floatbar-window #root {
   pointer-events: auto;
   user-select: none;
 }
-.floatbar__accounts-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 calc(3px * var(--floatbar-scale, 1));
-  font-size: calc(10px * var(--floatbar-scale, 1));
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  opacity: 0.76;
-}
-.floatbar__accounts-count {
-  min-width: calc(16px * var(--floatbar-scale, 1));
-  padding: calc(1px * var(--floatbar-scale, 1)) calc(4px * var(--floatbar-scale, 1));
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.12);
-  text-align: center;
-}
 .floatbar__accounts-list {
   display: flex;
   flex-direction: column;
@@ -264,10 +248,10 @@ body.floatbar-window #root {
 }
 .floatbar__account-row {
   display: flex;
-  flex-direction: column;
-  gap: calc(3px * var(--floatbar-scale, 1));
+  align-items: center;
+  gap: calc(8px * var(--floatbar-scale, 1));
   width: 100%;
-  padding: calc(6px * var(--floatbar-scale, 1)) calc(7px * var(--floatbar-scale, 1));
+  padding: calc(5px * var(--floatbar-scale, 1)) calc(6px * var(--floatbar-scale, 1));
   border: 1px solid transparent;
   border-radius: calc(8px * var(--floatbar-scale, 1));
   background: rgba(255, 255, 255, 0.055);
@@ -296,6 +280,8 @@ body.floatbar-window #root {
 }
 .floatbar__account-header {
   gap: calc(5px * var(--floatbar-scale, 1));
+  flex: 1 1 auto;
+  overflow: hidden;
 }
 .floatbar__account-active-dot {
   width: calc(6px * var(--floatbar-scale, 1));
@@ -317,14 +303,15 @@ body.floatbar-window #root {
   font-weight: 700;
 }
 .floatbar__account-source {
-  margin-left: auto;
+  display: none;
   color: rgba(245, 248, 252, 0.52);
   font-size: calc(8px * var(--floatbar-scale, 1));
   white-space: nowrap;
 }
 .floatbar__account-metrics {
-  gap: calc(10px * var(--floatbar-scale, 1));
-  padding-left: calc(11px * var(--floatbar-scale, 1));
+  flex: 0 0 auto;
+  gap: calc(8px * var(--floatbar-scale, 1));
+  padding-left: 0;
   color: #9be8b5;
   font-size: calc(10px * var(--floatbar-scale, 1));
   font-variant-numeric: tabular-nums;

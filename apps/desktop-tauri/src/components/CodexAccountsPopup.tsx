@@ -98,10 +98,6 @@ export default function CodexAccountsPopup({ hideEmail }: CodexAccountsPopupProp
 
   return (
     <section className="floatbar__accounts-popup" aria-label={t("CodexAccountsTitle")}>
-      <div className="floatbar__accounts-heading">
-        <span>{t("CodexAccountsTitle")}</span>
-        <span className="floatbar__accounts-count">{accounts.length}</span>
-      </div>
       {error && (
         <div className="floatbar__accounts-error" role="alert">
           {error}
@@ -129,11 +125,6 @@ export default function CodexAccountsPopup({ hideEmail }: CodexAccountsPopupProp
               <span className="floatbar__account-header">
                 <span className="floatbar__account-active-dot" aria-hidden="true" />
                 <span className="floatbar__account-name">{shownLabel}</span>
-                <span className="floatbar__account-source">
-                  {isActive
-                    ? t("CodexAccountsSourceAmbient")
-                    : t("CodexAccountsSourceManaged")}
-                </span>
               </span>
               <span className="floatbar__account-metrics">
                 <span className="floatbar__account-metric">
