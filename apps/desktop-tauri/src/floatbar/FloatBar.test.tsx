@@ -310,83 +310,7 @@ describe("FloatBar", () => {
     });
   });
 
-  it("opens a multi-account popup on hover and switches only the non-active row", async () => {
-    const accounts = [
-      {
-        id: "account-a",
-        nickname: null,
-        emailHint: "a@example.com",
-        authSubject: null,
-        providerAccountId: "a",
-        codexHomePath: "C:/primary",
-        source: "ambient",
-        createdAt: "2026-08-29T00:00:00Z",
-        updatedAt: "2026-08-29T00:00:00Z",
-        lastAuthenticatedAt: null,
-      },
-      {
-        id: "account-b",
-        nickname: null,
-        emailHint: "b@example.com",
-        authSubject: null,
-        providerAccountId: "b",
-        codexHomePath: "C:/secondary",
-        source: "managedByApp",
-        createdAt: "2026-08-29T00:00:00Z",
-        updatedAt: "2026-08-29T00:00:00Z",
-        lastAuthenticatedAt: null,
-      },
-      {
-        id: "account-c",
-        nickname: null,
-        emailHint: "c@example.com",
-        authSubject: null,
-        providerAccountId: "c",
-        codexHomePath: "C:/third",
-        source: "managedByApp",
-        createdAt: "2026-08-29T00:00:00Z",
-        updatedAt: "2026-08-29T00:00:00Z",
-        lastAuthenticatedAt: null,
-      },
-    ] as const;
-    tauriMocks.getCodexAccountsState.mockResolvedValue({
-      accounts,
-      snapshots: {
-        "account-a": {
-          email: "a@example.com",
-          providerAccountId: "a",
-          plan: "plus",
-          allowed: true,
-          limitReached: false,
-          primaryWindow: { usedPercent: 25, resetAt: "2026-08-29T03:00:00Z", limitWindowSeconds: 18_000 },
-          secondaryWindow: { usedPercent: 40, resetAt: "2026-09-04T03:00:00Z", limitWindowSeconds: 604_800 },
-          credits: null,
-          updatedAt: "2026-08-29T00:00:00Z",
-        },
-        "account-b": {
-          email: "b@example.com",
-          providerAccountId: "b",
-          plan: "plus",
-          allowed: true,
-          limitReached: false,
-          primaryWindow: { usedPercent: 60, resetAt: "2026-08-29T04:00:00Z", limitWindowSeconds: 18_000 },
-          secondaryWindow: { usedPercent: 70, resetAt: "2026-09-04T04:00:00Z", limitWindowSeconds: 604_800 },
-          credits: null,
-          updatedAt: "2026-08-29T00:00:00Z",
-        },
-        "account-c": {
-          email: "c@example.com",
-          providerAccountId: "c",
-          plan: "plus",
-          allowed: true,
-          limitReached: false,
-          primaryWindow: { usedPercent: 35, resetAt: "2026-08-29T05:00:00Z", limitWindowSeconds: 18_000 },
-          secondaryWindow: { usedPercent: 45, resetAt: "2026-09-04T05:00:00Z", limitWindowSeconds: 604_800 },
-          credits: null,
-          updatedAt: "2026-08-29T00:00:00Z",
-        },
-      },
-    });
+  it("opens a dedicated account popup window on hover", async () => {
     tauriMocks.getCachedProviders.mockResolvedValue([snapshot("codex", "Codex", 25)]);
     tauriMocks.getSettingsSnapshot.mockResolvedValue(settings());
 
@@ -395,41 +319,20 @@ describe("FloatBar", () => {
       expect(container.querySelector<HTMLElement>(".floatbar")).not.toBeNull();
     });
     const bar = container.querySelector<HTMLElement>(".floatbar")!;
-    expect(container.querySelector(".floatbar__accounts-popup")).toBeNull();
     fireEvent.mouseEnter(bar);
 
     await waitFor(() => {
-      expect(container.querySelectorAll(".floatbar__account-row")).toHaveLength(3);
+      expect(coreMocks.invoke).toHaveBeenCalledWith("show_codex_accounts_popup");
     });
-    expect(container.querySelector(".floatbar__accounts-heading")).toBeNull();
-    expect(container.querySelector(".floatbar__accounts-count")).toBeNull();
-    expect(container.querySelector(".floatbar__accounts-popup")?.textContent).toContain(
-      "c@example.com",
-    );
-    expect(container.querySelector(".floatbar__accounts-popup")?.textContent).toContain(
-      "09.04",
-    );
-    expect(container.querySelector(".floatbar__accounts-popup")?.textContent).not.toContain(
-      "D ",
-    );
-    expect(container.querySelector(".floatbar__account-row--active")?.textContent).toContain(
-      "a@example.com",
-    );
+    expect(container.querySelector(".floatbar__accounts-popup")).toBeNull();
 
-    fireEvent.click(container.querySelectorAll(".floatbar__account-row")[1]);
-    await waitFor(() => {
-      expect(tauriMocks.codexAccountSwitch).toHaveBeenCalledWith("account-b");
-    });
-
-    const popup = container.querySelector<HTMLElement>(".floatbar__accounts-popup")!;
     fireEvent.mouseLeave(bar);
-    fireEvent.mouseEnter(popup);
-    await new Promise((resolve) => window.setTimeout(resolve, 260));
-    expect(container.querySelector(".floatbar__accounts-popup")).not.toBeNull();
-    fireEvent.mouseLeave(popup);
-    await waitFor(() => {
-      expect(container.querySelector(".floatbar__accounts-popup")).toBeNull();
-    });
+    await waitFor(
+      () => {
+        expect(coreMocks.invoke).toHaveBeenCalledWith("hide_codex_accounts_popup");
+      },
+      { timeout: 1_000 },
+    );
   });
 
   it("uses the selected session window when a weekly window is available", async () => {

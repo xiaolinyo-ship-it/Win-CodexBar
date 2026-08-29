@@ -8,6 +8,10 @@ use tauri::{LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSiz
 use crate::geometry_store;
 
 pub const FLOATBAR_LABEL: &str = "floatbar";
+pub const CODEX_ACCOUNTS_POPUP_LABEL: &str = "codex-accounts-popup";
+const ACCOUNTS_POPUP_GAP: i32 = 6;
+const ACCOUNTS_POPUP_DEFAULT_WIDTH: f64 = 420.0;
+const ACCOUNTS_POPUP_DEFAULT_HEIGHT: f64 = 160.0;
 pub const FLOAT_BAR_CONFIG_CHANGED_EVENT: &str = "float-bar-config-changed";
 const FLOATBAR_DEFAULT_WIDTH_H: f64 = 360.0;
 const FLOATBAR_DEFAULT_HEIGHT_H: f64 = 36.0;
@@ -323,6 +327,131 @@ pub fn hide(app: &tauri::AppHandle) -> Result<(), String> {
             return Err(error.to_string());
         }
     }
+    Ok(())
+}
+
+fn accounts_popup_position(
+    floatbar_position: PhysicalPosition<i32>,
+    floatbar_size: PhysicalSize<u32>,
+    popup_size: PhysicalSize<u32>,
+    work_area_position: PhysicalPosition<i32>,
+    work_area_size: PhysicalSize<u32>,
+    gap: i32,
+) -> PhysicalPosition<i32> {
+    let floatbar_center_x = i64::from(floatbar_position.x)
+        + (i64::from(floatbar_size.width) - i64::from(popup_size.width)) / 2;
+    let work_left = i64::from(work_area_position.x);
+    let work_top = i64::from(work_area_position.y);
+    let work_right = work_left + i64::from(work_area_size.width);
+    let work_bottom = work_top + i64::from(work_area_size.height);
+    let max_x = (work_right - i64::from(popup_size.width)).max(work_left);
+    let max_y = (work_bottom - i64::from(popup_size.height)).max(work_top);
+    let popup_x = floatbar_center_x.clamp(work_left, max_x);
+    let popup_y = (i64::from(floatbar_position.y) - i64::from(popup_size.height) - i64::from(gap))
+        .clamp(work_top, max_y);
+    PhysicalPosition::new(popup_x as i32, popup_y as i32)
+}
+
+fn position_accounts_popup(
+    app: &tauri::AppHandle,
+    popup: &tauri::WebviewWindow,
+    popup_size: PhysicalSize<u32>,
+) -> Result<(), String> {
+    let floatbar = app
+        .get_webview_window(FLOATBAR_LABEL)
+        .ok_or_else(|| "floatbar window unavailable".to_string())?;
+    let floatbar_position = floatbar.outer_position().map_err(|e| e.to_string())?;
+    let floatbar_size = floatbar.outer_size().map_err(|e| e.to_string())?;
+    let monitor = floatbar
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| floatbar.primary_monitor().ok().flatten())
+        .ok_or_else(|| "floatbar monitor unavailable".to_string())?;
+    let work_area = monitor.work_area();
+    let position = accounts_popup_position(
+        floatbar_position,
+        floatbar_size,
+        popup_size,
+        work_area.position,
+        work_area.size,
+        ACCOUNTS_POPUP_GAP,
+    );
+    popup.set_position(position).map_err(|e| e.to_string())
+}
+
+/// Show the dedicated native account popup without changing the main FloatBar
+/// window or its geometry.
+pub fn show_accounts_popup(app: &tauri::AppHandle) -> Result<(), String> {
+    if let Some(popup) = app.get_webview_window(CODEX_ACCOUNTS_POPUP_LABEL) {
+        let size = popup
+            .outer_size()
+            .unwrap_or_else(|_| PhysicalSize::new(420, 160));
+        position_accounts_popup(app, &popup, size)?;
+        apply_no_activate(&popup);
+        apply_always_on_top(&popup);
+        popup.show().map_err(|e| e.to_string())?;
+        apply_always_on_top(&popup);
+        return Ok(());
+    }
+
+    let url = WebviewUrl::App("index.html?window=codex-accounts-popup".into());
+    let builder = tauri::WebviewWindowBuilder::new(app, CODEX_ACCOUNTS_POPUP_LABEL, url)
+        .title("Codex Accounts")
+        .inner_size(ACCOUNTS_POPUP_DEFAULT_WIDTH, ACCOUNTS_POPUP_DEFAULT_HEIGHT)
+        .decorations(false)
+        .shadow(false)
+        .resizable(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .theme(Some(tauri::Theme::Dark))
+        .disable_drag_drop_handler();
+
+    #[cfg(windows)]
+    let builder = builder.transparent(true);
+
+    let popup = builder
+        .background_color(tauri::utils::config::Color(0, 0, 0, 0))
+        .visible(false)
+        .build()
+        .map_err(|e| e.to_string())?;
+    let size = popup
+        .outer_size()
+        .unwrap_or_else(|_| PhysicalSize::new(420, 160));
+    position_accounts_popup(app, &popup, size)?;
+    apply_no_activate(&popup);
+    apply_always_on_top(&popup);
+    popup.show().map_err(|e| e.to_string())?;
+    apply_always_on_top(&popup);
+    Ok(())
+}
+
+/// Hide the dedicated account popup while keeping it available for the next
+/// hover, so its WebView and account refresh listener remain stable.
+pub fn hide_accounts_popup(app: &tauri::AppHandle) -> Result<(), String> {
+    if let Some(popup) = app.get_webview_window(CODEX_ACCOUNTS_POPUP_LABEL) {
+        popup.hide().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Resize and reposition the dedicated account popup after its DOM content has
+/// measured. The bottom edge is always placed above the main FloatBar top.
+pub fn resize_accounts_popup(
+    app: &tauri::AppHandle,
+    width: f64,
+    height: f64,
+) -> Result<(), String> {
+    let Some(popup) = app.get_webview_window(CODEX_ACCOUNTS_POPUP_LABEL) else {
+        return Ok(());
+    };
+    let width = width.ceil().clamp(1.0, u32::MAX as f64) as u32;
+    let height = height.ceil().clamp(1.0, u32::MAX as f64) as u32;
+    let size = PhysicalSize::new(width, height);
+    popup.set_size(size).map_err(|e| e.to_string())?;
+    position_accounts_popup(app, &popup, size)?;
+    apply_no_activate(&popup);
+    apply_always_on_top(&popup);
     Ok(())
 }
 
@@ -776,6 +905,21 @@ mod tests {
             work_area_pos,
             work_area_size,
         ));
+    }
+
+    #[test]
+    fn accounts_popup_is_centered_and_opens_above_floatbar() {
+        assert_eq!(
+            accounts_popup_position(
+                PhysicalPosition::new(105, 863),
+                PhysicalSize::new(223, 30),
+                PhysicalSize::new(420, 160),
+                PhysicalPosition::new(0, 0),
+                PhysicalSize::new(1_440, 852),
+                ACCOUNTS_POPUP_GAP,
+            ),
+            PhysicalPosition::new(7, 692)
+        );
     }
 
     #[test]

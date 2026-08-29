@@ -79,6 +79,21 @@ pub fn resize_float_bar(app: AppHandle, width: f64, height: f64) -> Result<(), S
 }
 
 #[tauri::command]
+pub fn show_codex_accounts_popup(app: AppHandle) -> Result<(), String> {
+    floatbar_window::show_accounts_popup(&app)
+}
+
+#[tauri::command]
+pub fn hide_codex_accounts_popup(app: AppHandle) -> Result<(), String> {
+    floatbar_window::hide_accounts_popup(&app)
+}
+
+#[tauri::command]
+pub fn resize_codex_accounts_popup(app: AppHandle, width: f64, height: f64) -> Result<(), String> {
+    floatbar_window::resize_accounts_popup(&app, width, height)
+}
+
+#[tauri::command]
 pub fn set_float_bar_orientation(app: AppHandle, orientation: String) -> Result<(), String> {
     let orientation = normalize_float_bar_orientation(&orientation);
     let mut settings = Settings::load();

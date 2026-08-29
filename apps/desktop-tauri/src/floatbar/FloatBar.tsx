@@ -20,7 +20,6 @@ import {
 } from "../lib/tauri";
 import { ProviderIcon } from "../components/providers/ProviderIcon";
 import { getProviderIcon } from "../components/providers/providerIcons";
-import CodexAccountsPopup from "../components/CodexAccountsPopup";
 import type {
   BootstrapState,
   AgentSessionDiscoveryResult,
@@ -28,7 +27,13 @@ import type {
   ProviderUsageSnapshot,
   SettingsSnapshot,
 } from "../types/bridge";
-import { FLOAT_BAR_CONFIG_CHANGED_EVENT, resizeFloatBar } from "./api";
+import {
+  CODEX_ACCOUNTS_POPUP_ENTERED_EVENT,
+  FLOAT_BAR_CONFIG_CHANGED_EVENT,
+  hideCodexAccountsPopup,
+  resizeFloatBar,
+  showCodexAccountsPopup,
+} from "./api";
 import "./FloatBar.css";
 
 function ResetIcon({ size }: { size: number }) {
@@ -353,9 +358,6 @@ export default function FloatBar({ state }: { state: BootstrapState }) {
   });
   const startDrag = useCallback((event: MouseEvent<HTMLElement>) => {
     if (event.button !== 0) return;
-    if ((event.target as HTMLElement | null)?.closest(".floatbar__accounts-popup")) {
-      return;
-    }
     void getCurrentWindow().startDragging().catch(() => {});
   }, []);
 
@@ -377,7 +379,6 @@ export default function FloatBar({ state }: { state: BootstrapState }) {
     setSettings(state.settings);
   }
   const [localCosts, setLocalCosts] = useState<Record<string, FloatBarCostSummary>>({});
-  const [accountsOpen, setAccountsOpen] = useState(false);
   const closeAccountsTimerRef = useRef<number | null>(null);
 
   const openAccounts = useCallback(() => {
@@ -385,7 +386,7 @@ export default function FloatBar({ state }: { state: BootstrapState }) {
       window.clearTimeout(closeAccountsTimerRef.current);
       closeAccountsTimerRef.current = null;
     }
-    setAccountsOpen(true);
+    void showCodexAccountsPopup().catch(() => {});
   }, []);
 
   const scheduleAccountsClose = useCallback(() => {
@@ -394,14 +395,26 @@ export default function FloatBar({ state }: { state: BootstrapState }) {
     }
     closeAccountsTimerRef.current = window.setTimeout(() => {
       closeAccountsTimerRef.current = null;
-      setAccountsOpen(false);
-    }, 220);
+      void hideCodexAccountsPopup().catch(() => {});
+    }, 450);
   }, []);
 
   useEffect(() => () => {
     if (closeAccountsTimerRef.current !== null) {
       window.clearTimeout(closeAccountsTimerRef.current);
     }
+  }, []);
+
+  useEffect(() => {
+    const unlisten = listen(CODEX_ACCOUNTS_POPUP_ENTERED_EVENT, () => {
+      if (closeAccountsTimerRef.current !== null) {
+        window.clearTimeout(closeAccountsTimerRef.current);
+        closeAccountsTimerRef.current = null;
+      }
+    });
+    return () => {
+      void unlisten.then((fn) => fn());
+    };
   }, []);
 
   // The detached floatbar should keep usage fresh, but it must not open or
@@ -549,7 +562,6 @@ export default function FloatBar({ state }: { state: BootstrapState }) {
     resizeToContent,
     visible.length,
       visibleCostValuesKey,
-      accountsOpen,
     orientation,
     style,
     scale,
@@ -601,9 +613,6 @@ export default function FloatBar({ state }: { state: BootstrapState }) {
         } as CSSProperties
       }
     >
-      {accountsOpen && (
-        <CodexAccountsPopup hideEmail={settings.hidePersonalInfo} />
-      )}
       <div className="floatbar__content">
         <div className="floatbar__handle" data-tauri-drag-region aria-hidden />
         {visible.length === 0 ? (

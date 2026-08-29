@@ -15,8 +15,26 @@ export function resizeFloatBar(width: number, height: number): Promise<void> {
   return invoke<void>("resize_float_bar", { width, height });
 }
 
+export function showCodexAccountsPopup(): Promise<void> {
+  return invoke<void>("show_codex_accounts_popup");
+}
+
+export function hideCodexAccountsPopup(): Promise<void> {
+  return invoke<void>("hide_codex_accounts_popup");
+}
+
+export function resizeCodexAccountsPopup(width: number, height: number): Promise<void> {
+  return invoke<void>("resize_codex_accounts_popup", { width, height });
+}
+
 /** Window label used by the floatbar webview. */
 export const FLOATBAR_WINDOW_LABEL = "floatbar";
+
+/** Window label used by the dedicated Codex account popup. */
+export const CODEX_ACCOUNTS_POPUP_WINDOW_LABEL = "codex-accounts-popup";
+
+/** Emitted by the popup when the pointer crosses into its separate window. */
+export const CODEX_ACCOUNTS_POPUP_ENTERED_EVENT = "codex-accounts-popup-entered";
 
 /** Tauri event emitted when float-bar settings change. */
 export const FLOAT_BAR_CONFIG_CHANGED_EVENT = "float-bar-config-changed";

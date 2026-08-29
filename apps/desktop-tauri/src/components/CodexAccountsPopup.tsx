@@ -117,7 +117,6 @@ export default function CodexAccountsPopup({ hideEmail }: CodexAccountsPopupProp
               disabled={busyId !== null && !isActive}
               onMouseDown={(event) => event.stopPropagation()}
               onClick={() => void handleAccountClick(account)}
-              title={label}
             >
               <span className="floatbar__account-header">
                 <span className="floatbar__account-active-dot" aria-hidden="true" />

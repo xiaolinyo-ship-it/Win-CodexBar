@@ -12,7 +12,10 @@ import { useSurfaceSnapshot } from "./hooks/useSurfaceSnapshot";
 import { useTheme } from "./hooks/useTheme";
 import { useLocale } from "./hooks/useLocale";
 import TrayPanel from "./surfaces/TrayPanel";
-import { FLOATBAR_WINDOW_LABEL } from "./floatbar/api";
+import {
+  CODEX_ACCOUNTS_POPUP_WINDOW_LABEL,
+  FLOATBAR_WINDOW_LABEL,
+} from "./floatbar/api";
 import { LocaleProvider } from "./i18n/LocaleProvider";
 import type { BootstrapState, ThemePreference } from "./types/bridge";
 import type { SurfaceSnapshot } from "./hooks/useSurfaceSnapshot";
@@ -21,6 +24,9 @@ import { useDeepSeekPricingStatus } from "./hooks/useDeepSeekPricingStatus";
 const Settings = lazy(() => import("./surfaces/Settings"));
 const PopOutPanel = lazy(() => import("./surfaces/PopOutPanel"));
 const FloatBar = lazy(() => import("./floatbar/FloatBar"));
+const CodexAccountsPopupWindow = lazy(
+  () => import("./floatbar/CodexAccountsPopupWindow"),
+);
 
 function SurfaceFallback() {
   return null;
@@ -34,6 +40,11 @@ function isSettingsWindow(): boolean {
 /** True when running inside the detached FloatBar window. */
 function isFloatBarWindow(): boolean {
   return getCurrentWebviewWindow().label === FLOATBAR_WINDOW_LABEL;
+}
+
+/** True when running inside the dedicated Codex account popup window. */
+function isCodexAccountsPopupWindow(): boolean {
+  return getCurrentWebviewWindow().label === CODEX_ACCOUNTS_POPUP_WINDOW_LABEL;
 }
 
 /** True when running inside the detached flyout ("Pop Out Dashboard") window. */
@@ -178,6 +189,14 @@ function AppInner() {
     return (
       <Suspense fallback={<SurfaceFallback />}>
         <FloatBar state={state} />
+      </Suspense>
+    );
+  }
+
+  if (isCodexAccountsPopupWindow()) {
+    return (
+      <Suspense fallback={<SurfaceFallback />}>
+        <CodexAccountsPopupWindow state={state} />
       </Suspense>
     );
   }

@@ -246,6 +246,9 @@ fn main() {
             floatbar::set_float_bar_click_through,
             floatbar::resize_float_bar,
             floatbar::set_float_bar_orientation,
+            floatbar::show_codex_accounts_popup,
+            floatbar::hide_codex_accounts_popup,
+            floatbar::resize_codex_accounts_popup,
         ])
         .setup(move |app| {
             if let Some(window) = app.get_webview_window("main") {
