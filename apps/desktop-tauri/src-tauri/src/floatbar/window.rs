@@ -441,18 +441,45 @@ impl<R: tauri::Runtime> WindowGeometry<R> for tauri::Window<R> {
 /// re-applied afterwards. Keeping both halves here gives callers (including the
 /// webview) a single canonical "the bar changed size" entry point instead of
 /// pairing a JS `setSize` with a separate native repair command.
+fn bottom_anchored_position(
+    position: PhysicalPosition<i32>,
+    current_size: PhysicalSize<u32>,
+    new_size: PhysicalSize<u32>,
+) -> PhysicalPosition<i32> {
+    let bottom = i64::from(position.y) + i64::from(current_size.height);
+    let new_y = (bottom - i64::from(new_size.height))
+        .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
+    PhysicalPosition::new(position.x, new_y)
+}
+
 pub fn resize(
     window: &tauri::WebviewWindow,
     width: f64,
     height: f64,
     click_through: bool,
+    style: &str,
 ) -> Result<(), String> {
     let width = width.ceil().clamp(1.0, u32::MAX as f64) as u32;
     let height = height.ceil().clamp(1.0, u32::MAX as f64) as u32;
+    let previous_position = window.outer_position().ok();
+    let previous_size = window.outer_size().ok();
+    let new_size = PhysicalSize::new(width, height);
 
-    window
-        .set_size(PhysicalSize::new(width, height))
-        .map_err(|e| e.to_string())?;
+    window.set_size(new_size).map_err(|e| e.to_string())?;
+
+    // The taskbar style is bottom-anchored. A DOM popup increases the size of
+    // this same native window; preserve its bottom edge so the added popup
+    // grows upward instead of into the Windows taskbar. Floating mode keeps
+    // the existing user-positioned top-left anchor.
+    if style == "taskbar"
+        && let (Some(position), Some(current_size)) = (previous_position, previous_size)
+    {
+        let anchored = bottom_anchored_position(position, current_size, new_size);
+        if anchored != position {
+            window.set_position(anchored).map_err(|e| e.to_string())?;
+        }
+    }
+
     apply_no_activate(window);
     apply_click_through(window, click_through);
     apply_always_on_top(window);
@@ -654,6 +681,26 @@ mod tests {
             initial_size("diagonal"),
             (FLOATBAR_DEFAULT_WIDTH_H, FLOATBAR_DEFAULT_HEIGHT_H)
         );
+    }
+
+    #[test]
+    fn taskbar_resize_preserves_bottom_edge() {
+        let position = PhysicalPosition::new(105, 863);
+        let current_size = PhysicalSize::new(223, 30);
+        let new_size = PhysicalSize::new(420, 160);
+
+        assert_eq!(
+            bottom_anchored_position(position, current_size, new_size),
+            PhysicalPosition::new(105, 733)
+        );
+    }
+
+    #[test]
+    fn taskbar_resize_keeps_position_when_height_is_unchanged() {
+        let position = PhysicalPosition::new(105, 863);
+        let size = PhysicalSize::new(223, 30);
+
+        assert_eq!(bottom_anchored_position(position, size, size), position);
     }
 
     #[test]
