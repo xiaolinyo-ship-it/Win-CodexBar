@@ -1,0 +1,117 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type {
+  CodexAccount,
+  CodexAccountUsageSnapshot,
+  CodexAccountsStateBridge,
+} from "../types/bridge";
+import { LocaleProvider } from "../i18n/LocaleProvider";
+
+const tauriMocks = vi.hoisted(() => ({
+  getCodexAccountsState: vi.fn(),
+  codexAccountSwitch: vi.fn(),
+  refreshProviders: vi.fn(),
+  getLocaleStrings: vi.fn(),
+}));
+
+const eventMocks = vi.hoisted(() => ({
+  listen: vi.fn(() => Promise.resolve(() => {})),
+}));
+
+vi.mock("../lib/tauri", () => tauriMocks);
+vi.mock("@tauri-apps/api/event", () => eventMocks);
+
+import CodexAccountsPopup from "./CodexAccountsPopup";
+import { buildBundle } from "../test/localeHarness";
+
+function account(id: string, extra: Partial<CodexAccount> = {}): CodexAccount {
+  return {
+    id,
+    nickname: null,
+    emailHint: `account-${id}@example.com`,
+    authSubject: null,
+    providerAccountId: null,
+    codexHomePath: `C:/fixture/${id}`,
+    source: id === "a" ? "ambient" : "managedByApp",
+    createdAt: "2026-08-29T00:00:00Z",
+    updatedAt: "2026-08-29T00:00:00Z",
+    lastAuthenticatedAt: null,
+    ...extra,
+  };
+}
+
+function snapshot(usedPercent: number): CodexAccountUsageSnapshot {
+  return {
+    email: "account@example.com",
+    providerAccountId: null,
+    plan: "pro",
+    allowed: true,
+    limitReached: false,
+    primaryWindow: { usedPercent, resetAt: null, limitWindowSeconds: 18_000 },
+    secondaryWindow: {
+      usedPercent,
+      resetAt: "2026-09-04T03:00:00Z",
+      limitWindowSeconds: 604_800,
+    },
+    credits: null,
+    updatedAt: "2026-08-29T00:00:00Z",
+  };
+}
+
+const state: CodexAccountsStateBridge = {
+  accounts: [
+    account("a"),
+    account("b"),
+    account("c", {
+      emailHint: "a-very-long-account-identifier-that-must-stay-clamped@example.com",
+    }),
+  ],
+  snapshots: { a: snapshot(10), b: snapshot(20), c: snapshot(30) },
+};
+
+function renderPopup() {
+  tauriMocks.getCodexAccountsState.mockResolvedValue(state);
+  return render(
+    <LocaleProvider>
+      <CodexAccountsPopup hideEmail={false} />
+    </LocaleProvider>,
+  );
+}
+
+describe("CodexAccountsPopup", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    tauriMocks.codexAccountSwitch.mockResolvedValue({});
+    tauriMocks.refreshProviders.mockResolvedValue(undefined);
+    tauriMocks.getLocaleStrings.mockResolvedValue(buildBundle({}));
+    eventMocks.listen.mockResolvedValue(() => {});
+  });
+
+  it("renders all three real account rows without a tooltip title", async () => {
+    const { container } = renderPopup();
+
+    await screen.findByText("account-a@example.com");
+    const rows = container.querySelectorAll(".floatbar__account-row");
+    expect(rows).toHaveLength(3);
+    expect(screen.getByText("account-b@example.com")).toBeDefined();
+    expect(screen.getByText("a-very-long-account-identifier-that-must-stay-clamped@example.com")).toBeDefined();
+    expect(container.querySelectorAll("[title]")).toHaveLength(0);
+    expect(rows[2].querySelector(".floatbar__account-name")).not.toBeNull();
+  });
+
+  it("does not switch the active account and calls the existing switch once for another row", async () => {
+    const { container } = renderPopup();
+    await screen.findByText("account-a@example.com");
+
+    const rows = container.querySelectorAll<HTMLButtonElement>(".floatbar__account-row");
+    fireEvent.click(rows[0]);
+    expect(tauriMocks.codexAccountSwitch).not.toHaveBeenCalled();
+
+    fireEvent.click(rows[1]);
+    await waitFor(() => {
+      expect(tauriMocks.codexAccountSwitch).toHaveBeenCalledTimes(1);
+    });
+    expect(tauriMocks.codexAccountSwitch).toHaveBeenCalledWith("b");
+    expect(tauriMocks.refreshProviders).toHaveBeenCalledTimes(1);
+  });
+});

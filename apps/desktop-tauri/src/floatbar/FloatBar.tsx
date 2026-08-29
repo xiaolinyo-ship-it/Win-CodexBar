@@ -29,6 +29,7 @@ import type {
 } from "../types/bridge";
 import {
   CODEX_ACCOUNTS_POPUP_ENTERED_EVENT,
+  CODEX_ACCOUNTS_POPUP_LEFT_EVENT,
   FLOAT_BAR_CONFIG_CHANGED_EVENT,
   hideCodexAccountsPopup,
   resizeFloatBar,
@@ -181,7 +182,7 @@ function CostPill({
   return (
     <div
       className="floatbar__cost-pill"
-      title={`${summary.displayName}: ${title}`}
+      aria-label={`${summary.displayName}: ${title}`}
       data-tauri-drag-region
       style={{ "--brand": brand } as CSSProperties}
     >
@@ -289,7 +290,7 @@ function ProviderPill({
   return (
     <div
       className={`floatbar__pill floatbar__pill--${tone}`}
-      title={`${provider.displayName}: ${label} ${displaySuffix}${resetSuffix}`}
+      aria-label={`${provider.displayName}: ${label} ${displaySuffix}${resetSuffix}`}
       data-tauri-drag-region
       style={{ "--brand": brand } as CSSProperties}
     >
@@ -309,7 +310,6 @@ function ProviderPill({
             </span>
             <span
               className="floatbar__reset"
-              title={provider.secondary?.resetDescription ?? undefined}
               aria-label={provider.secondary?.resetDescription ?? codexWeeklyReset}
               data-tauri-drag-region
             >
@@ -327,7 +327,6 @@ function ProviderPill({
             {showResetInline && resetText && inlineReset && (
               <span
                 className="floatbar__reset"
-                title={resetText}
                 aria-label={resetText}
                 data-tauri-drag-region
               >
@@ -380,42 +379,56 @@ export default function FloatBar({ state }: { state: BootstrapState }) {
   }
   const [localCosts, setLocalCosts] = useState<Record<string, FloatBarCostSummary>>({});
   const closeAccountsTimerRef = useRef<number | null>(null);
+  const floatbarHoveredRef = useRef(false);
+  const popupHoveredRef = useRef(false);
 
-  const openAccounts = useCallback(() => {
+  const cancelAccountsClose = useCallback(() => {
     if (closeAccountsTimerRef.current !== null) {
       window.clearTimeout(closeAccountsTimerRef.current);
       closeAccountsTimerRef.current = null;
     }
-    void showCodexAccountsPopup().catch(() => {});
   }, []);
 
   const scheduleAccountsClose = useCallback(() => {
-    if (closeAccountsTimerRef.current !== null) {
-      window.clearTimeout(closeAccountsTimerRef.current);
-    }
+    cancelAccountsClose();
     closeAccountsTimerRef.current = window.setTimeout(() => {
       closeAccountsTimerRef.current = null;
+      if (floatbarHoveredRef.current || popupHoveredRef.current) return;
       void hideCodexAccountsPopup().catch(() => {});
-    }, 450);
-  }, []);
+    }, 260);
+  }, [cancelAccountsClose]);
+
+  const openAccounts = useCallback(() => {
+    floatbarHoveredRef.current = true;
+    cancelAccountsClose();
+    void showCodexAccountsPopup().catch(() => {});
+  }, [cancelAccountsClose]);
+
+  const leaveAccounts = useCallback(() => {
+    floatbarHoveredRef.current = false;
+    scheduleAccountsClose();
+  }, [scheduleAccountsClose]);
 
   useEffect(() => () => {
-    if (closeAccountsTimerRef.current !== null) {
-      window.clearTimeout(closeAccountsTimerRef.current);
-    }
-  }, []);
+    cancelAccountsClose();
+    floatbarHoveredRef.current = false;
+    popupHoveredRef.current = false;
+  }, [cancelAccountsClose]);
 
   useEffect(() => {
-    const unlisten = listen(CODEX_ACCOUNTS_POPUP_ENTERED_EVENT, () => {
-      if (closeAccountsTimerRef.current !== null) {
-        window.clearTimeout(closeAccountsTimerRef.current);
-        closeAccountsTimerRef.current = null;
-      }
+    const popupEntered = listen(CODEX_ACCOUNTS_POPUP_ENTERED_EVENT, () => {
+      popupHoveredRef.current = true;
+      cancelAccountsClose();
+    });
+    const popupLeft = listen(CODEX_ACCOUNTS_POPUP_LEFT_EVENT, () => {
+      popupHoveredRef.current = false;
+      scheduleAccountsClose();
     });
     return () => {
-      void unlisten.then((fn) => fn());
+      void popupEntered.then((fn) => fn());
+      void popupLeft.then((fn) => fn());
     };
-  }, []);
+  }, [cancelAccountsClose, scheduleAccountsClose]);
 
   // The detached floatbar should keep usage fresh, but it must not open or
   // focus any other surface. Refresh data only; provider-updated events feed
@@ -604,8 +617,8 @@ export default function FloatBar({ state }: { state: BootstrapState }) {
       className={`floatbar floatbar--${orientation} floatbar--${style}${settings.floatBarDarkText ? " floatbar--light-bg" : ""}`}
       data-tauri-drag-region
       onMouseDown={startDrag}
-      onMouseEnter={openAccounts}
-      onMouseLeave={scheduleAccountsClose}
+      onPointerEnter={openAccounts}
+      onPointerLeave={leaveAccounts}
       style={
         {
           opacity: opacityFraction,

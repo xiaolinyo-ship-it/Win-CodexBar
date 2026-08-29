@@ -16,9 +16,16 @@ const tauriMocks = vi.hoisted(() => ({
   codexAccountSwitch: vi.fn(),
 }));
 
-const eventMocks = vi.hoisted(() => ({
-  listen: vi.fn(),
-}));
+const eventMocks = vi.hoisted(() => {
+  const listeners = new Map<string, () => void>();
+  return {
+    listeners,
+    listen: vi.fn((event: string, handler: () => void) => {
+      listeners.set(event, handler);
+      return Promise.resolve(() => listeners.delete(event));
+    }),
+  };
+});
 
 const windowMocks = vi.hoisted(() => ({
   getCurrentWindow: vi.fn(() => ({
@@ -232,7 +239,7 @@ describe("FloatBar", () => {
         FloatBarRemainingSuffix: "remaining",
       }),
     );
-    eventMocks.listen.mockResolvedValue(() => {});
+    eventMocks.listeners.clear();
   });
 
   it("renders a pill per enabled provider, sorted by usage descending", async () => {
@@ -250,12 +257,12 @@ describe("FloatBar", () => {
       expect(pills.length).toBe(2);
     });
 
-    const titles = Array.from(container.querySelectorAll(".floatbar__pill")).map(
-      (el) => el.getAttribute("title") ?? "",
+    const labels = Array.from(container.querySelectorAll(".floatbar__pill")).map(
+      (el) => el.getAttribute("aria-label") ?? "",
     );
     // Highest used (codex, 75%) shows first; display follows showAsUsed.
-    expect(titles[0]).toMatch(/Codex: 75% used/);
-    expect(titles[1]).toMatch(/Claude: 20% used/);
+    expect(labels[0]).toMatch(/Codex: 75% used/);
+    expect(labels[1]).toMatch(/Claude: 20% used/);
   });
 
   it("keeps the Codex bar aligned to 5h, weekly, weekly reset date, and task status", async () => {
@@ -319,20 +326,43 @@ describe("FloatBar", () => {
       expect(container.querySelector<HTMLElement>(".floatbar")).not.toBeNull();
     });
     const bar = container.querySelector<HTMLElement>(".floatbar")!;
-    fireEvent.mouseEnter(bar);
+    fireEvent.pointerEnter(bar);
 
     await waitFor(() => {
       expect(coreMocks.invoke).toHaveBeenCalledWith("show_codex_accounts_popup");
     });
     expect(container.querySelector(".floatbar__accounts-popup")).toBeNull();
 
-    fireEvent.mouseLeave(bar);
+    fireEvent.pointerLeave(bar);
     await waitFor(
       () => {
         expect(coreMocks.invoke).toHaveBeenCalledWith("hide_codex_accounts_popup");
       },
       { timeout: 1_000 },
     );
+  });
+
+  it("keeps the popup open while the pointer crosses into it, then closes once", async () => {
+    try {
+      tauriMocks.getCachedProviders.mockResolvedValue([snapshot("codex", "Codex", 25)]);
+      tauriMocks.getSettingsSnapshot.mockResolvedValue(settings());
+      const { container } = renderFloatBar(bootstrap());
+      await waitFor(() => expect(container.querySelector(".floatbar")).not.toBeNull());
+      const bar = container.querySelector<HTMLElement>(".floatbar")!;
+      vi.useFakeTimers();
+
+      fireEvent.pointerEnter(bar);
+      fireEvent.pointerLeave(bar);
+      eventMocks.listeners.get("codex-accounts-popup-entered")?.();
+      await vi.advanceTimersByTimeAsync(260);
+      expect(coreMocks.invoke).not.toHaveBeenCalledWith("hide_codex_accounts_popup");
+
+      eventMocks.listeners.get("codex-accounts-popup-left")?.();
+      await vi.advanceTimersByTimeAsync(260);
+      expect(coreMocks.invoke).toHaveBeenCalledWith("hide_codex_accounts_popup");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("uses the selected session window when a weekly window is available", async () => {
@@ -347,7 +377,7 @@ describe("FloatBar", () => {
       bootstrap({ providerMetrics: { claude: "session" } }),
     );
     await waitFor(() => {
-      expect(container.querySelector(".floatbar__pill")?.getAttribute("title")).toContain(
+      expect(container.querySelector(".floatbar__pill")?.getAttribute("aria-label")).toContain(
         "Claude: 20% used",
       );
     });
@@ -369,7 +399,7 @@ describe("FloatBar", () => {
       bootstrap({ providerMetrics: { codex: "weekly" } }),
     );
     await waitFor(() => {
-      expect(container.querySelector(".floatbar__pill")?.getAttribute("title")).toContain(
+      expect(container.querySelector(".floatbar__pill")?.getAttribute("aria-label")).toContain(
         "Codex: 37% used",
       );
     });
@@ -393,7 +423,7 @@ describe("FloatBar", () => {
     const { container } = renderFloatBar(bootstrap({ floatBarShowResetInline: true }));
     await waitFor(() => {
       const pill = container.querySelector(".floatbar__pill");
-      expect(pill?.getAttribute("title")).toContain("Claude: 80% used\nResets in 2 hours");
+      expect(pill?.getAttribute("aria-label")).toContain("Claude: 80% used\nResets in 2 hours");
       expect(pill?.classList.contains("floatbar__pill--warn")).toBe(true);
       expect(container.querySelector(".floatbar__reset")?.textContent).toContain("2 hours");
     });
@@ -407,7 +437,7 @@ describe("FloatBar", () => {
 
     const { container } = renderFloatBar(bootstrap());
     await waitFor(() => {
-      expect(container.querySelector(".floatbar__pill")?.getAttribute("title")).toContain(
+      expect(container.querySelector(".floatbar__pill")?.getAttribute("aria-label")).toContain(
         "Claude: 10% used",
       );
     });
@@ -424,7 +454,7 @@ describe("FloatBar", () => {
 
     const { container } = renderFloatBar(bootstrap());
     await waitFor(() => {
-      expect(container.querySelector(".floatbar__pill")?.getAttribute("title")).toContain(
+      expect(container.querySelector(".floatbar__pill")?.getAttribute("aria-label")).toContain(
         "Claude: 10% used",
       );
     });
@@ -446,10 +476,10 @@ describe("FloatBar", () => {
       bootstrap({ providerMetrics: { claude: "weekly" } }),
     );
     await waitFor(() => {
-      const titles = Array.from(container.querySelectorAll(".floatbar__pill")).map(
-        (pill) => pill.getAttribute("title"),
+      const labels = Array.from(container.querySelectorAll(".floatbar__pill")).map(
+        (pill) => pill.getAttribute("aria-label"),
       );
-      expect(titles).toEqual(["Codex: 50% used", "Claude: 20% used"]);
+      expect(labels).toEqual(["Codex: 50% used", "Claude: 20% used"]);
     });
   });
 
@@ -499,10 +529,10 @@ describe("FloatBar", () => {
     const { container } = renderFloatBar(bootstrap({ showAsUsed: false }));
 
     await waitFor(() => {
-      const title = container
+      const label = container
         .querySelector(".floatbar__pill")
-        ?.getAttribute("title");
-      expect(title).toContain("Claude: 80% remaining");
+        ?.getAttribute("aria-label");
+      expect(label).toContain("Claude: 80% remaining");
     });
   });
 
@@ -546,7 +576,7 @@ describe("FloatBar", () => {
     await waitFor(() => {
       const pills = container.querySelectorAll(".floatbar__pill");
       expect(pills.length).toBe(1);
-      expect(pills[0].getAttribute("title")).toMatch(/Codex/);
+      expect(pills[0].getAttribute("aria-label")).toMatch(/Codex/);
     });
   });
 
@@ -647,7 +677,7 @@ describe("FloatBar", () => {
     }
   });
 
-  it("uses the localized reset formatter in pill tooltips", async () => {
+  it("uses the localized reset formatter in pill accessibility labels", async () => {
     const resetsAt = new Date(Date.now() + 3 * 60 * 60_000 + 42 * 60_000).toISOString();
     tauriMocks.getCachedProviders.mockResolvedValue([
       snapshot("claude", "Claude", 20, { resetsAt }),
@@ -657,12 +687,12 @@ describe("FloatBar", () => {
     const { container } = renderFloatBar(bootstrap());
 
     await waitFor(() => {
-      const title = container
+      const label = container
         .querySelector(".floatbar__pill")
-        ?.getAttribute("title");
-      expect(title).toContain("Claude: 20% used");
-      expect(title).toMatch(/Resets in 3h 4[12]m/);
-      expect(title).not.toContain("Resets in due now");
+        ?.getAttribute("aria-label");
+      expect(label).toContain("Claude: 20% used");
+      expect(label).toMatch(/Resets in 3h 4[12]m/);
+      expect(label).not.toContain("Resets in due now");
     });
   });
 

@@ -319,6 +319,9 @@ pub fn show(
 /// Hide / destroy the floating bar.
 pub fn hide(app: &tauri::AppHandle) -> Result<(), String> {
     super::topmost_guard::set_active(false);
+    if let Some(popup) = app.get_webview_window(CODEX_ACCOUNTS_POPUP_LABEL) {
+        let _ = popup.hide();
+    }
     if let Some(window) = app.get_webview_window(FLOATBAR_LABEL) {
         // Persist position before closing so it reopens in place.
         remember_geometry(&window);
