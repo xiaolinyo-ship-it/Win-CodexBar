@@ -248,6 +248,7 @@ pub fn show(
         apply_always_on_top(&window);
         window.show().map_err(|e| e.to_string())?;
         apply_always_on_top(&window);
+        ensure_accounts_popup(app)?;
         super::topmost_guard::set_active(true);
         super::native_hover::set_active(true);
         return Ok(());
@@ -313,6 +314,7 @@ pub fn show(
     apply_always_on_top(&win);
     win.show().map_err(|e| e.to_string())?;
     apply_always_on_top(&win);
+    ensure_accounts_popup(app)?;
     super::topmost_guard::set_active(true);
     super::native_hover::set_active(true);
     Ok(())
@@ -411,6 +413,26 @@ pub fn show_accounts_popup(app: &tauri::AppHandle) -> Result<(), String> {
         return Ok(());
     }
 
+    let popup = create_accounts_popup(app)?;
+    popup.show().map_err(|e| e.to_string())?;
+    apply_always_on_top(&popup);
+    Ok(())
+}
+
+/// Create the dedicated account popup once during FloatBar startup and keep
+/// it hidden until the native hover controller asks to show it. This avoids a
+/// restart-dependent first-hover creation race without changing the popup's
+/// size, position, or visual styling.
+pub fn ensure_accounts_popup(app: &tauri::AppHandle) -> Result<(), String> {
+    if app.get_webview_window(CODEX_ACCOUNTS_POPUP_LABEL).is_some() {
+        return Ok(());
+    }
+
+    let _ = create_accounts_popup(app)?;
+    Ok(())
+}
+
+fn create_accounts_popup(app: &tauri::AppHandle) -> Result<tauri::WebviewWindow, String> {
     let url = WebviewUrl::App("index.html?window=codex-accounts-popup".into());
     let builder = tauri::WebviewWindowBuilder::new(app, CODEX_ACCOUNTS_POPUP_LABEL, url)
         .title("Codex Accounts")
@@ -437,9 +459,7 @@ pub fn show_accounts_popup(app: &tauri::AppHandle) -> Result<(), String> {
     position_accounts_popup(app, &popup, size)?;
     apply_no_activate(&popup);
     apply_always_on_top(&popup);
-    popup.show().map_err(|e| e.to_string())?;
-    apply_always_on_top(&popup);
-    Ok(())
+    Ok(popup)
 }
 
 /// Hide the dedicated account popup while keeping it available for the next
