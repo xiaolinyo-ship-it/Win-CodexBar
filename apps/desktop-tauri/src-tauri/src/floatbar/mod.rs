@@ -17,6 +17,12 @@ pub use window::FLOATBAR_LABEL;
 use codexbar::settings::Settings;
 use tauri::{Emitter, Manager};
 
+const STARTUP_VISIBILITY_RETRY_DELAYS: [std::time::Duration; 3] = [
+    std::time::Duration::from_millis(250),
+    std::time::Duration::from_millis(750),
+    std::time::Duration::from_secs(2),
+];
+
 /// Install the native z-order guard and reopen the floating bar on app start
 /// if it was enabled previously.
 ///
@@ -27,14 +33,44 @@ pub fn install(app: &tauri::AppHandle) {
     native_hover::install(app);
     let persisted = Settings::load();
     if persisted.float_bar_enabled {
-        let _ = window::show(
+        if let Err(error) = window::show(
             app,
             persisted.float_bar_opacity,
             &persisted.float_bar_orientation,
             &persisted.float_bar_style,
             persisted.float_bar_click_through,
-        );
+        ) {
+            tracing::warn!(%error, "floatbar startup show failed; scheduling visibility retries");
+        }
+        schedule_startup_visibility_retries(app.clone());
     }
+}
+
+/// Retry the persisted FloatBar reveal after startup. WebView2/Tauri window
+/// creation can race the first application event-loop turn; a bounded retry
+/// keeps an enabled bar visible without changing settings or relying on an
+/// external scheduler.
+fn schedule_startup_visibility_retries(app: tauri::AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        for delay in STARTUP_VISIBILITY_RETRY_DELAYS {
+            tokio::time::sleep(delay).await;
+            let settings = Settings::load();
+            if !settings.float_bar_enabled {
+                return;
+            }
+            if let Err(error) = window::show(
+                &app,
+                settings.float_bar_opacity,
+                &settings.float_bar_orientation,
+                &settings.float_bar_style,
+                settings.float_bar_click_through,
+            ) {
+                tracing::warn!(%error, ?delay, "floatbar startup visibility retry failed");
+            } else {
+                tracing::debug!(?delay, "floatbar startup visibility retry succeeded");
+            }
+        }
+    });
 }
 
 /// Handle a `WindowEvent` targeting the floatbar window. Returns `true`
@@ -211,6 +247,16 @@ mod tests {
     #[test]
     fn settings_patch_is_empty_by_default() {
         assert!(SettingsPatch::default().is_empty());
+    }
+
+    #[test]
+    fn startup_visibility_retries_are_bounded_and_delayed() {
+        assert_eq!(STARTUP_VISIBILITY_RETRY_DELAYS.len(), 3);
+        assert!(
+            STARTUP_VISIBILITY_RETRY_DELAYS
+                .windows(2)
+                .all(|pair| pair[0] < pair[1])
+        );
     }
 
     #[test]
