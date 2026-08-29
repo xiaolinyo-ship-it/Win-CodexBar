@@ -33,11 +33,5 @@ export const FLOATBAR_WINDOW_LABEL = "floatbar";
 /** Window label used by the dedicated Codex account popup. */
 export const CODEX_ACCOUNTS_POPUP_WINDOW_LABEL = "codex-accounts-popup";
 
-/** Emitted by the popup when the pointer crosses into its separate window. */
-export const CODEX_ACCOUNTS_POPUP_ENTERED_EVENT = "codex-accounts-popup-entered";
-
-/** Emitted by the popup when the pointer leaves its separate window. */
-export const CODEX_ACCOUNTS_POPUP_LEFT_EVENT = "codex-accounts-popup-left";
-
 /** Tauri event emitted when float-bar settings change. */
 export const FLOAT_BAR_CONFIG_CHANGED_EVENT = "float-bar-config-changed";

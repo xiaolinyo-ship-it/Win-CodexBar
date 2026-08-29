@@ -28,12 +28,8 @@ import type {
   SettingsSnapshot,
 } from "../types/bridge";
 import {
-  CODEX_ACCOUNTS_POPUP_ENTERED_EVENT,
-  CODEX_ACCOUNTS_POPUP_LEFT_EVENT,
   FLOAT_BAR_CONFIG_CHANGED_EVENT,
-  hideCodexAccountsPopup,
   resizeFloatBar,
-  showCodexAccountsPopup,
 } from "./api";
 import "./FloatBar.css";
 
@@ -378,59 +374,8 @@ export default function FloatBar({ state }: { state: BootstrapState }) {
     setSettings(state.settings);
   }
   const [localCosts, setLocalCosts] = useState<Record<string, FloatBarCostSummary>>({});
-  const closeAccountsTimerRef = useRef<number | null>(null);
-  const floatbarHoveredRef = useRef(false);
-  const popupHoveredRef = useRef(false);
 
-  const cancelAccountsClose = useCallback(() => {
-    if (closeAccountsTimerRef.current !== null) {
-      window.clearTimeout(closeAccountsTimerRef.current);
-      closeAccountsTimerRef.current = null;
-    }
-  }, []);
-
-  const scheduleAccountsClose = useCallback(() => {
-    cancelAccountsClose();
-    closeAccountsTimerRef.current = window.setTimeout(() => {
-      closeAccountsTimerRef.current = null;
-      if (floatbarHoveredRef.current || popupHoveredRef.current) return;
-      void hideCodexAccountsPopup().catch(() => {});
-    }, 260);
-  }, [cancelAccountsClose]);
-
-  const openAccounts = useCallback(() => {
-    floatbarHoveredRef.current = true;
-    cancelAccountsClose();
-    void showCodexAccountsPopup().catch(() => {});
-  }, [cancelAccountsClose]);
-
-  const leaveAccounts = useCallback(() => {
-    floatbarHoveredRef.current = false;
-    scheduleAccountsClose();
-  }, [scheduleAccountsClose]);
-
-  useEffect(() => () => {
-    cancelAccountsClose();
-    floatbarHoveredRef.current = false;
-    popupHoveredRef.current = false;
-  }, [cancelAccountsClose]);
-
-  useEffect(() => {
-    const popupEntered = listen(CODEX_ACCOUNTS_POPUP_ENTERED_EVENT, () => {
-      popupHoveredRef.current = true;
-      cancelAccountsClose();
-    });
-    const popupLeft = listen(CODEX_ACCOUNTS_POPUP_LEFT_EVENT, () => {
-      popupHoveredRef.current = false;
-      scheduleAccountsClose();
-    });
-    return () => {
-      void popupEntered.then((fn) => fn());
-      void popupLeft.then((fn) => fn());
-    };
-  }, [cancelAccountsClose, scheduleAccountsClose]);
-
-  // The detached floatbar should keep usage fresh, but it must not open or
+  // Native Rust owns popup hover. The detached floatbar should keep usage fresh, but it must not open or
   // focus any other surface. Refresh data only; provider-updated events feed
   // this window when the backend completes. Respect Low Power Mode's 30-min
   // floor for automatic ticks (manual refresh stays elsewhere/immediate).
@@ -617,8 +562,6 @@ export default function FloatBar({ state }: { state: BootstrapState }) {
       className={`floatbar floatbar--${orientation} floatbar--${style}${settings.floatBarDarkText ? " floatbar--light-bg" : ""}`}
       data-tauri-drag-region
       onMouseDown={startDrag}
-      onPointerEnter={openAccounts}
-      onPointerLeave={leaveAccounts}
       style={
         {
           opacity: opacityFraction,

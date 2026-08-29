@@ -30,7 +30,8 @@ body.accounts-popup-window #root {
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  min-height: 100vh;
+  width: max-content;
+  min-height: 0;
   margin: 0;
   padding: 0;
 }
@@ -259,14 +260,14 @@ body.accounts-popup-window .floatbar__accounts-popup {
 .floatbar__accounts-popup {
   display: flex;
   flex-direction: column;
-  gap: calc(2px * var(--floatbar-scale, 1));
+  gap: calc(1px * var(--floatbar-scale, 1));
   width: min(420px, calc(100vw - 16px));
   max-width: calc(100vw - 16px);
-  max-height: 50vh;
-  padding: calc(5px * var(--floatbar-scale, 1));
+  height: max-content;
+  max-height: none;
+  padding: calc(4px * var(--floatbar-scale, 1));
   box-sizing: border-box;
-  overflow-x: hidden;
-  overflow-y: auto;
+  overflow: visible;
   border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: calc(12px * var(--floatbar-scale, 1));
   background: rgba(23, 31, 43, 0.96);
@@ -278,7 +279,7 @@ body.accounts-popup-window .floatbar__accounts-popup {
 .floatbar__accounts-list {
   display: flex;
   flex-direction: column;
-  gap: calc(2px * var(--floatbar-scale, 1));
+  gap: calc(1px * var(--floatbar-scale, 1));
   min-width: 0;
 }
 .floatbar__account-row {
@@ -288,7 +289,7 @@ body.accounts-popup-window .floatbar__accounts-popup {
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
-  padding: calc(5px * var(--floatbar-scale, 1)) calc(6px * var(--floatbar-scale, 1));
+  padding: calc(3px * var(--floatbar-scale, 1)) calc(6px * var(--floatbar-scale, 1));
   border: 1px solid transparent;
   border-radius: calc(8px * var(--floatbar-scale, 1));
   background: rgba(255, 255, 255, 0.055);

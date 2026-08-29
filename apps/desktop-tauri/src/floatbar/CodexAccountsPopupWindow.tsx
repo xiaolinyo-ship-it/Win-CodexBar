@@ -1,10 +1,5 @@
 import { useCallback, useEffect } from "react";
-import { emit } from "@tauri-apps/api/event";
-import {
-  CODEX_ACCOUNTS_POPUP_ENTERED_EVENT,
-  CODEX_ACCOUNTS_POPUP_LEFT_EVENT,
-  resizeCodexAccountsPopup,
-} from "./api";
+import { resizeCodexAccountsPopup } from "./api";
 import CodexAccountsPopup from "../components/CodexAccountsPopup";
 import type { BootstrapState } from "../types/bridge";
 import "./FloatBar.css";
@@ -55,11 +50,7 @@ export default function CodexAccountsPopupWindow({
   }, [resizeToContent]);
 
   return (
-    <div
-      className="accounts-popup-window-root"
-      onPointerEnter={() => void emit(CODEX_ACCOUNTS_POPUP_ENTERED_EVENT).catch(() => {})}
-      onPointerLeave={() => void emit(CODEX_ACCOUNTS_POPUP_LEFT_EVENT).catch(() => {})}
-    >
+    <div className="accounts-popup-window-root">
       <CodexAccountsPopup hideEmail={state.settings.hidePersonalInfo} />
     </div>
   );

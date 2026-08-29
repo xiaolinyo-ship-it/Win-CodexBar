@@ -1,4 +1,4 @@
-import { act, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, render, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const tauriMocks = vi.hoisted(() => ({
@@ -16,16 +16,9 @@ const tauriMocks = vi.hoisted(() => ({
   codexAccountSwitch: vi.fn(),
 }));
 
-const eventMocks = vi.hoisted(() => {
-  const listeners = new Map<string, () => void>();
-  return {
-    listeners,
-    listen: vi.fn((event: string, handler: () => void) => {
-      listeners.set(event, handler);
-      return Promise.resolve(() => listeners.delete(event));
-    }),
-  };
-});
+const eventMocks = vi.hoisted(() => ({
+  listen: vi.fn(() => Promise.resolve(() => {})),
+}));
 
 const windowMocks = vi.hoisted(() => ({
   getCurrentWindow: vi.fn(() => ({
@@ -239,7 +232,6 @@ describe("FloatBar", () => {
         FloatBarRemainingSuffix: "remaining",
       }),
     );
-    eventMocks.listeners.clear();
   });
 
   it("renders a pill per enabled provider, sorted by usage descending", async () => {
@@ -315,54 +307,6 @@ describe("FloatBar", () => {
     await waitFor(() => {
       expect(container.querySelector(".floatbar__pill")?.textContent).toContain("空闲");
     });
-  });
-
-  it("opens a dedicated account popup window on hover", async () => {
-    tauriMocks.getCachedProviders.mockResolvedValue([snapshot("codex", "Codex", 25)]);
-    tauriMocks.getSettingsSnapshot.mockResolvedValue(settings());
-
-    const { container } = renderFloatBar(bootstrap());
-    await waitFor(() => {
-      expect(container.querySelector<HTMLElement>(".floatbar")).not.toBeNull();
-    });
-    const bar = container.querySelector<HTMLElement>(".floatbar")!;
-    fireEvent.pointerEnter(bar);
-
-    await waitFor(() => {
-      expect(coreMocks.invoke).toHaveBeenCalledWith("show_codex_accounts_popup");
-    });
-    expect(container.querySelector(".floatbar__accounts-popup")).toBeNull();
-
-    fireEvent.pointerLeave(bar);
-    await waitFor(
-      () => {
-        expect(coreMocks.invoke).toHaveBeenCalledWith("hide_codex_accounts_popup");
-      },
-      { timeout: 1_000 },
-    );
-  });
-
-  it("keeps the popup open while the pointer crosses into it, then closes once", async () => {
-    try {
-      tauriMocks.getCachedProviders.mockResolvedValue([snapshot("codex", "Codex", 25)]);
-      tauriMocks.getSettingsSnapshot.mockResolvedValue(settings());
-      const { container } = renderFloatBar(bootstrap());
-      await waitFor(() => expect(container.querySelector(".floatbar")).not.toBeNull());
-      const bar = container.querySelector<HTMLElement>(".floatbar")!;
-      vi.useFakeTimers();
-
-      fireEvent.pointerEnter(bar);
-      fireEvent.pointerLeave(bar);
-      eventMocks.listeners.get("codex-accounts-popup-entered")?.();
-      await vi.advanceTimersByTimeAsync(260);
-      expect(coreMocks.invoke).not.toHaveBeenCalledWith("hide_codex_accounts_popup");
-
-      eventMocks.listeners.get("codex-accounts-popup-left")?.();
-      await vi.advanceTimersByTimeAsync(260);
-      expect(coreMocks.invoke).toHaveBeenCalledWith("hide_codex_accounts_popup");
-    } finally {
-      vi.useRealTimers();
-    }
   });
 
   it("uses the selected session window when a weekly window is available", async () => {

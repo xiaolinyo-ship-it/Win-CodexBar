@@ -6,6 +6,7 @@
 //! shell only needs to call into the small public API exported here.
 
 mod commands;
+mod native_hover;
 mod topmost_guard;
 mod window;
 
@@ -23,6 +24,7 @@ use tauri::{Emitter, Manager};
 /// the floatbar is shown.
 pub fn install(app: &tauri::AppHandle) {
     topmost_guard::install(app);
+    native_hover::install(app);
     let persisted = Settings::load();
     if persisted.float_bar_enabled {
         let _ = window::show(

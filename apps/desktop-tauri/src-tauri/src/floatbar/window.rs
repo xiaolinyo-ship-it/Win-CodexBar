@@ -9,7 +9,7 @@ use crate::geometry_store;
 
 pub const FLOATBAR_LABEL: &str = "floatbar";
 pub const CODEX_ACCOUNTS_POPUP_LABEL: &str = "codex-accounts-popup";
-const ACCOUNTS_POPUP_GAP: i32 = 6;
+const ACCOUNTS_POPUP_GAP: i32 = 0;
 const ACCOUNTS_POPUP_DEFAULT_WIDTH: f64 = 420.0;
 const ACCOUNTS_POPUP_DEFAULT_HEIGHT: f64 = 160.0;
 pub const FLOAT_BAR_CONFIG_CHANGED_EVENT: &str = "float-bar-config-changed";
@@ -249,6 +249,7 @@ pub fn show(
         window.show().map_err(|e| e.to_string())?;
         apply_always_on_top(&window);
         super::topmost_guard::set_active(true);
+        super::native_hover::set_active(true);
         return Ok(());
     }
 
@@ -313,12 +314,14 @@ pub fn show(
     win.show().map_err(|e| e.to_string())?;
     apply_always_on_top(&win);
     super::topmost_guard::set_active(true);
+    super::native_hover::set_active(true);
     Ok(())
 }
 
 /// Hide / destroy the floating bar.
 pub fn hide(app: &tauri::AppHandle) -> Result<(), String> {
     super::topmost_guard::set_active(false);
+    super::native_hover::set_active(false);
     if let Some(popup) = app.get_webview_window(CODEX_ACCOUNTS_POPUP_LABEL) {
         let _ = popup.hide();
     }
@@ -350,8 +353,16 @@ fn accounts_popup_position(
     let max_x = (work_right - i64::from(popup_size.width)).max(work_left);
     let max_y = (work_bottom - i64::from(popup_size.height)).max(work_top);
     let popup_x = floatbar_center_x.clamp(work_left, max_x);
-    let popup_y = (i64::from(floatbar_position.y) - i64::from(popup_size.height) - i64::from(gap))
-        .clamp(work_top, max_y);
+    // When the FloatBar overlaps the reserved taskbar strip, use the actual
+    // work-area bottom as the popup anchor so its lower edge hugs the
+    // taskbar's upper edge. Floating bars remain anchored above the bar.
+    let anchor_y = if i64::from(floatbar_position.y) + i64::from(floatbar_size.height) > work_bottom
+    {
+        work_bottom
+    } else {
+        i64::from(floatbar_position.y)
+    };
+    let popup_y = (anchor_y - i64::from(popup_size.height) - i64::from(gap)).clamp(work_top, max_y);
     PhysicalPosition::new(popup_x as i32, popup_y as i32)
 }
 
@@ -452,6 +463,25 @@ pub fn resize_accounts_popup(
     let height = height.ceil().clamp(1.0, u32::MAX as f64) as u32;
     let size = PhysicalSize::new(width, height);
     popup.set_size(size).map_err(|e| e.to_string())?;
+    position_accounts_popup(app, &popup, size)?;
+    apply_no_activate(&popup);
+    apply_always_on_top(&popup);
+    Ok(())
+}
+
+/// Re-read both native window rectangles and keep the popup anchored to the
+/// current FloatBar top. This is needed when the bar is moved after the popup
+/// was created or resized; the popup must never retain a stale screen origin.
+pub fn reposition_accounts_popup(app: &tauri::AppHandle) -> Result<(), String> {
+    let Some(popup) = app.get_webview_window(CODEX_ACCOUNTS_POPUP_LABEL) else {
+        return Ok(());
+    };
+    let size = popup.outer_size().unwrap_or_else(|_| {
+        PhysicalSize::new(
+            ACCOUNTS_POPUP_DEFAULT_WIDTH as u32,
+            ACCOUNTS_POPUP_DEFAULT_HEIGHT as u32,
+        )
+    });
     position_accounts_popup(app, &popup, size)?;
     apply_no_activate(&popup);
     apply_always_on_top(&popup);
@@ -911,7 +941,7 @@ mod tests {
     }
 
     #[test]
-    fn accounts_popup_is_centered_and_opens_above_floatbar() {
+    fn accounts_popup_is_centered_and_hugs_taskbar_work_area_edge() {
         assert_eq!(
             accounts_popup_position(
                 PhysicalPosition::new(105, 863),
