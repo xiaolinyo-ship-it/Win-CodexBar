@@ -95,8 +95,9 @@ pub fn emit_refresh_complete(app: &AppHandle, provider_count: usize, error_count
 /// Broadcast that the Codex account snapshot store was refreshed (ADR 0003
 /// multi-account lanes). Payload-less; listeners re-fetch via
 /// `get_codex_accounts_state`.
-pub fn emit_codex_accounts_updated(app: &AppHandle) {
-    let _ = app.emit(CODEX_ACCOUNTS_UPDATED, ());
+pub fn emit_codex_accounts_updated(app: &AppHandle) -> Result<(), String> {
+    app.emit(CODEX_ACCOUNTS_UPDATED, ())
+        .map_err(|error| error.to_string())
 }
 
 pub fn emit_update_state_changed(app: &AppHandle, payload: &UpdateStatePayload) {

@@ -10,8 +10,13 @@ use crate::geometry_store;
 pub const FLOATBAR_LABEL: &str = "floatbar";
 pub const CODEX_ACCOUNTS_POPUP_LABEL: &str = "codex-accounts-popup";
 const ACCOUNTS_POPUP_GAP: i32 = 0;
-const ACCOUNTS_POPUP_DEFAULT_WIDTH: f64 = 360.0;
+const ACCOUNTS_POPUP_VERTICAL_OFFSET: i32 = -12;
+const ACCOUNTS_POPUP_DEFAULT_WIDTH: f64 = 312.0;
 const ACCOUNTS_POPUP_DEFAULT_HEIGHT: f64 = 120.0;
+// The popup card owns its visual opacity in CSS.  The native window must use
+// a full alpha value so WebView2 can preserve per-pixel transparency around
+// that card instead of painting an opaque rectangular canvas.
+const ACCOUNTS_POPUP_NATIVE_ALPHA: u8 = 100;
 pub const FLOAT_BAR_CONFIG_CHANGED_EVENT: &str = "float-bar-config-changed";
 const FLOATBAR_DEFAULT_WIDTH_H: f64 = 360.0;
 const FLOATBAR_DEFAULT_HEIGHT_H: f64 = 36.0;
@@ -366,7 +371,9 @@ fn accounts_popup_position(
     // Anchor to the real FloatBar top in both taskbar and floating modes. This
     // keeps the popup bottom aligned with the visible bar, without changing
     // the main FloatBar geometry.
-    let popup_y = (anchor_y - i64::from(popup_size.height) - i64::from(gap)).clamp(work_top, max_y);
+    let popup_y = (anchor_y - i64::from(popup_size.height) - i64::from(gap)
+        + i64::from(ACCOUNTS_POPUP_VERTICAL_OFFSET))
+    .clamp(work_top, max_y);
     PhysicalPosition::new(popup_x as i32, popup_y as i32)
 }
 
@@ -401,21 +408,34 @@ fn position_accounts_popup(
 /// Show the dedicated native account popup without changing the main FloatBar
 /// window or its geometry.
 pub fn show_accounts_popup(app: &tauri::AppHandle) -> Result<(), String> {
+    crate::commands::write_popup_runtime_trace(
+        "A_popup_show",
+        serde_json::json!({
+            "visibility": "HIDDEN_TO_VISIBLE"
+        }),
+    );
     if let Some(popup) = app.get_webview_window(CODEX_ACCOUNTS_POPUP_LABEL) {
         let size = popup
             .outer_size()
-            .unwrap_or_else(|_| PhysicalSize::new(420, 160));
+            .unwrap_or_else(|_| PhysicalSize::new(ACCOUNTS_POPUP_DEFAULT_WIDTH as u32, 160));
         position_accounts_popup(app, &popup, size)?;
+        apply_opacity(&popup, ACCOUNTS_POPUP_NATIVE_ALPHA);
         apply_no_activate(&popup);
         apply_always_on_top(&popup);
         popup.show().map_err(|e| e.to_string())?;
+        // Re-assert after show: WebView2/Tauri may recreate the composition
+        // surface while transitioning from hidden to visible.
+        apply_opacity(&popup, ACCOUNTS_POPUP_NATIVE_ALPHA);
         apply_always_on_top(&popup);
+        crate::commands::request_popup_account_refresh(app);
         return Ok(());
     }
 
     let popup = create_accounts_popup(app)?;
     popup.show().map_err(|e| e.to_string())?;
+    apply_opacity(&popup, ACCOUNTS_POPUP_NATIVE_ALPHA);
     apply_always_on_top(&popup);
+    crate::commands::request_popup_account_refresh(app);
     Ok(())
 }
 
@@ -453,9 +473,13 @@ fn create_accounts_popup(app: &tauri::AppHandle) -> Result<tauri::WebviewWindow,
         .visible(false)
         .build()
         .map_err(|e| e.to_string())?;
+    // `transparent(true)` configures WebView2's canvas, but on Windows the
+    // top-level Tauri HWND still needs the same layered-window initialization
+    // used by FloatBar. Keep alpha at 255 here: only the CSS card is 0.8.
+    apply_opacity(&popup, ACCOUNTS_POPUP_NATIVE_ALPHA);
     let size = popup
         .outer_size()
-        .unwrap_or_else(|_| PhysicalSize::new(420, 160));
+        .unwrap_or_else(|_| PhysicalSize::new(ACCOUNTS_POPUP_DEFAULT_WIDTH as u32, 160));
     position_accounts_popup(app, &popup, size)?;
     apply_no_activate(&popup);
     apply_always_on_top(&popup);
@@ -486,6 +510,7 @@ pub fn resize_accounts_popup(
     let size = PhysicalSize::new(width, height);
     popup.set_size(size).map_err(|e| e.to_string())?;
     position_accounts_popup(app, &popup, size)?;
+    apply_opacity(&popup, ACCOUNTS_POPUP_NATIVE_ALPHA);
     apply_no_activate(&popup);
     apply_always_on_top(&popup);
     Ok(())
@@ -505,6 +530,7 @@ pub fn reposition_accounts_popup(app: &tauri::AppHandle) -> Result<(), String> {
         )
     });
     position_accounts_popup(app, &popup, size)?;
+    apply_opacity(&popup, ACCOUNTS_POPUP_NATIVE_ALPHA);
     apply_no_activate(&popup);
     apply_always_on_top(&popup);
     Ok(())
@@ -834,6 +860,11 @@ mod tests {
     }
 
     #[test]
+    fn accounts_popup_native_alpha_keeps_canvas_per_pixel_transparent() {
+        assert_eq!(opacity_to_alpha(ACCOUNTS_POPUP_NATIVE_ALPHA), 255);
+    }
+
+    #[test]
     fn opacity_to_alpha_is_monotonic() {
         let a = opacity_to_alpha(30);
         let b = opacity_to_alpha(60);
@@ -973,7 +1004,9 @@ mod tests {
                 PhysicalSize::new(1_440, 852),
                 ACCOUNTS_POPUP_GAP,
             ),
-            PhysicalPosition::new(7, 703)
+            // The popup keeps the requested 12px visual lift above the
+            // FloatBar while remaining centered horizontally.
+            PhysicalPosition::new(7, 691)
         );
     }
 

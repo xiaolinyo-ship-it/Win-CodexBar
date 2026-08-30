@@ -12,6 +12,7 @@ mod powertoys;
 mod proof_harness;
 mod shell;
 mod shortcut_bridge;
+mod single_instance;
 mod state;
 mod surface;
 mod surface_target;
@@ -110,6 +111,15 @@ fn should_suppress_blur_dismiss(launch: LaunchBehavior, proof_mode: bool) -> boo
 }
 
 fn main() {
+    // This must happen before logging, settings, tray, shortcuts, provider
+    // refresh, or any Tauri window side effects. The official Tauri plugin
+    // below still forwards normal launches, while this closes its Windows
+    // event-window discovery race.
+    let _single_instance_guard = match single_instance::acquire() {
+        Some(guard) => guard,
+        None => std::process::exit(0),
+    };
+
     codexbar::logging::init(false, false).expect("failed to initialize logging");
 
     let proof_config = proof_harness::ProofConfig::from_env();
@@ -139,8 +149,8 @@ fn main() {
 
     tauri::Builder::default()
         .manage(Mutex::new(initial_state))
-        .plugin(shortcut_bridge::plugin())
-        .plugin(tauri_plugin_dialog::init())
+        // Register first so the official plugin also performs its handoff
+        // before other plugins initialize their process-local state.
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             if should_reopen_primary_window_from_instance_args(args.iter().skip(1)) {
                 let request = primary_window_request();
@@ -148,6 +158,8 @@ fn main() {
                     shell::reopen_to_target(app, request.mode, request.target, request.position);
             }
         }))
+        .plugin(shortcut_bridge::plugin())
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             commands::get_bootstrap_state,
             commands::get_provider_catalog,
@@ -178,6 +190,7 @@ fn main() {
             commands::codex_account_snapshots,
             commands::codex_account_restart_desktop,
             commands::get_codex_accounts_state,
+            commands::popup_runtime_trace,
             commands::get_credential_storage_status,
             commands::get_update_state,
             commands::check_for_updates,

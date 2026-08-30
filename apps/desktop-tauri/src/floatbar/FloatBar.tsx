@@ -14,6 +14,7 @@ import { useLocale } from "../hooks/useLocale";
 import { useProviders } from "../hooks/useProviders";
 import {
   getProviderLocalUsageSummary,
+  getCodexAccountsState,
   getSettingsSnapshot,
   listAgentSessions,
   refreshProvidersIfStale,
@@ -25,6 +26,8 @@ import type {
   AgentSessionDiscoveryResult,
   ProviderLocalUsageSummary,
   ProviderUsageSnapshot,
+  CodexAccountUsageSnapshot,
+  CodexAccountsStateBridge,
   SettingsSnapshot,
 } from "../types/bridge";
 import {
@@ -82,6 +85,29 @@ function compactResetDate(resetAt: string | null): string {
 }
 
 type CodexTaskState = "active" | "idle";
+type CodexNetworkIndicatorState = "clear" | "slow" | "full";
+
+const CODEX_SLOW_FETCH_THRESHOLD_MS = 5_000;
+
+function codexNetworkIndicatorState(
+  provider: ProviderUsageSnapshot | undefined,
+  snapshots: CodexAccountsStateBridge["snapshots"],
+): CodexNetworkIndicatorState {
+  const anyAccountAtHundred = Object.values(snapshots).some((snapshot) =>
+    [snapshot.primaryWindow, snapshot.secondaryWindow].some(
+      (window) => window !== null && Math.round(window.remainingPercent) === 100,
+    ),
+  );
+  if (anyAccountAtHundred) return "full";
+  if (
+    provider &&
+    (provider.error !== null ||
+      (provider.fetchDurationMs ?? 0) > CODEX_SLOW_FETCH_THRESHOLD_MS)
+  ) {
+    return "slow";
+  }
+  return "clear";
+}
 
 function codexTaskStateFromSessions(
   result: AgentSessionDiscoveryResult,
@@ -219,6 +245,7 @@ function CostPill({
  */
 function ProviderPill({
   provider,
+  codexAccountSnapshot,
   codexTaskState,
   highRemaining,
   critRemaining,
@@ -230,6 +257,7 @@ function ProviderPill({
   remainingSuffix,
 }: {
   provider: ProviderUsageSnapshot;
+  codexAccountSnapshot: CodexAccountUsageSnapshot | null;
   codexTaskState: CodexTaskState | null;
   highRemaining: number;
   critRemaining: number;
@@ -268,15 +296,23 @@ function ProviderPill({
   const iconSize = Math.round(11 * scale);
   const resetIconSize = Math.round(10 * scale);
 
-  const codexPrimaryPercent = provider.error
-    ? "—"
-    : `${Math.round(provider.primary.remainingPercent)}%`;
-  const codexWeeklyPercent = provider.error || !provider.secondary
-    ? "—"
-    : `${Math.round(provider.secondary.remainingPercent)}%`;
-  const codexWeeklyReset = provider.error || !provider.secondary
-    ? "—"
-    : compactResetDate(provider.secondary.resetsAt);
+  const codexPrimary = codexAccountSnapshot?.primaryWindow ?? null;
+  const codexWeekly = codexAccountSnapshot?.secondaryWindow ?? null;
+  const codexPrimaryPercent = codexPrimary
+    ? `${Math.round(codexPrimary.remainingPercent)}%`
+    : provider.error
+      ? "—"
+      : `${Math.round(provider.primary.remainingPercent)}%`;
+  const codexWeeklyPercent = codexWeekly
+    ? `${Math.round(codexWeekly.remainingPercent)}%`
+    : provider.error || !provider.secondary
+      ? "—"
+      : `${Math.round(provider.secondary.remainingPercent)}%`;
+  const codexWeeklyReset = codexWeekly
+    ? compactResetDate(codexWeekly.resetAt)
+    : provider.error || !provider.secondary
+      ? "—"
+      : compactResetDate(provider.secondary.resetsAt);
   const codexTaskStatus = codexTaskState === "active"
     ? "思考中"
     : codexTaskState === "idle"
@@ -351,6 +387,29 @@ export default function FloatBar({ state }: { state: BootstrapState }) {
   const { providers } = useProviders({
     refreshOnMount: false,
   });
+  const [codexAccountState, setCodexAccountState] =
+    useState<CodexAccountsStateBridge | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadActiveCodexSnapshot = async () => {
+      try {
+        const accountState = await getCodexAccountsState();
+        if (cancelled) return;
+        setCodexAccountState(accountState);
+      } catch {
+        if (!cancelled) setCodexAccountState(null);
+      }
+    };
+    const unlistenPromise = listen("codex-accounts-updated", () => {
+      void loadActiveCodexSnapshot();
+    });
+    void loadActiveCodexSnapshot();
+    return () => {
+      cancelled = true;
+      void unlistenPromise.then((unlisten) => unlisten()).catch(() => {});
+    };
+  }, []);
   const startDrag = useCallback((event: MouseEvent<HTMLElement>) => {
     if (event.button !== 0) return;
     void getCurrentWindow().startDragging().catch(() => {});
@@ -423,6 +482,14 @@ export default function FloatBar({ state }: { state: BootstrapState }) {
   }, [providers, settings.enabledProviders, filterIds]);
   const codexTaskState = useCodexTaskState(
     visible.some((provider) => provider.providerId === "codex"),
+  );
+  const codexProvider = visible.find((provider) => provider.providerId === "codex");
+  const activeCodexSnapshot: CodexAccountUsageSnapshot | null = codexAccountState?.activeAccountId
+    ? codexAccountState.snapshots[codexAccountState.activeAccountId] ?? null
+    : null;
+  const codexNetworkState = codexNetworkIndicatorState(
+    codexProvider,
+    codexAccountState?.snapshots ?? {},
   );
 
   const visibleCostTargets = useMemo<FloatBarCostTarget[]>(
@@ -570,7 +637,12 @@ export default function FloatBar({ state }: { state: BootstrapState }) {
       }
     >
       <div className="floatbar__content">
-        <div className="floatbar__handle" data-tauri-drag-region aria-hidden />
+        <div
+          className={`floatbar__handle floatbar__network-dot floatbar__network-dot--${codexNetworkState}`}
+          data-network-state={codexNetworkState}
+          data-tauri-drag-region
+          aria-hidden
+        />
         {visible.length === 0 ? (
           <div className="floatbar__empty" data-tauri-drag-region>
             {t("FloatBarNoProviders")}
@@ -581,6 +653,7 @@ export default function FloatBar({ state }: { state: BootstrapState }) {
               <ProviderPill
                 key={providerCostKey(p)}
                 provider={p}
+                codexAccountSnapshot={p.providerId === "codex" ? activeCodexSnapshot : null}
                 codexTaskState={codexTaskState}
                 highRemaining={highRemaining}
                 critRemaining={critRemaining}

@@ -1,5 +1,9 @@
 # Building from Source
 
+For the locked Windows customization baseline and upstream adaptation procedure, see
+[WINDOWS_CODEXBAR_CUSTOM_BASELINE.md](WINDOWS_CODEXBAR_CUSTOM_BASELINE.md) and
+[WINDOWS_CODEXBAR_UPSTREAM_ADAPTATION.md](WINDOWS_CODEXBAR_UPSTREAM_ADAPTATION.md).
+
 ## Prerequisites
 
 - **Rust** stable with the `x86_64-pc-windows-msvc` target

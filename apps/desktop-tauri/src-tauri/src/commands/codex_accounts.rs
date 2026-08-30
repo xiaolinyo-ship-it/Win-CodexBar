@@ -1,6 +1,8 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use uuid::Uuid;
 
@@ -16,19 +18,144 @@ use super::*;
 // ── Codex multi-account (ADR 0003, milestone 2) ──────────────────────
 
 const DEFAULT_FETCH_TIMEOUT_SECONDS: u64 = 60;
+const POPUP_ACCOUNT_REFRESH_COOLDOWN: Duration = Duration::from_secs(60);
+const MAX_CONCURRENT_ACCOUNT_FETCHES: usize = 8;
 
-/// All stored + discovered Codex accounts, with the stored list preferred.
-pub(crate) fn load_codex_accounts() -> Result<Vec<CodexAccount>, String> {
-    let store = AccountStore::new();
-    let existing = store.load_accounts().map_err(|e| e.to_string())?;
+static ACCOUNT_LANE_REFRESH_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+static LAST_POPUP_ACCOUNT_REFRESH: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
+static POPUP_RUNTIME_TRACE_ID: OnceLock<Uuid> = OnceLock::new();
 
-    let manager = CodexAccountManager::new();
-    let managed = manager
-        .discover_managed_accounts(&existing)
-        .map_err(|e| e.to_string())?;
-    let ambient = manager.discover_ambient_account(&existing);
+fn popup_runtime_trace_id() -> Uuid {
+    *POPUP_RUNTIME_TRACE_ID.get_or_init(Uuid::new_v4)
+}
 
-    let mut merged: Vec<CodexAccount> = managed.clone();
+pub(crate) fn popup_runtime_trace_path() -> PathBuf {
+    std::env::temp_dir().join(format!(
+        "codexbar-popup-runtime-trace-{}.jsonl",
+        std::process::id()
+    ))
+}
+
+pub(crate) fn write_popup_runtime_trace(point: &str, detail: serde_json::Value) {
+    let timestamp = chrono::Utc::now()
+        .with_timezone(&chrono::FixedOffset::east_opt(8 * 60 * 60).expect("valid offset"))
+        .to_rfc3339();
+    let record = serde_json::json!({
+        "timestamp": timestamp,
+        "traceId": popup_runtime_trace_id().to_string(),
+        "point": point,
+        "detail": detail,
+    });
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(popup_runtime_trace_path())
+    {
+        use std::io::Write;
+        let _ = writeln!(file, "{record}");
+    }
+}
+
+fn account_suffix(id: Uuid) -> String {
+    id.to_string()
+        .chars()
+        .rev()
+        .take(4)
+        .collect::<String>()
+        .chars()
+        .rev()
+        .collect()
+}
+
+fn api_error_category(error: &CodexApiError) -> &'static str {
+    match error {
+        CodexApiError::Network(_) => "NETWORK",
+        CodexApiError::Parse(_) => "PARSE",
+        CodexApiError::Message(message) if message.contains("401") || message.contains("403") => {
+            "AUTH"
+        }
+        CodexApiError::Message(message) if message.contains("HTTP") => "HTTP",
+        CodexApiError::Message(_) => "OTHER",
+    }
+}
+
+struct AccountLaneRefreshGuard;
+
+impl Drop for AccountLaneRefreshGuard {
+    fn drop(&mut self) {
+        ACCOUNT_LANE_REFRESH_IN_FLIGHT.store(false, Ordering::Release);
+    }
+}
+
+fn popup_refresh_due(last_started: Option<Instant>, now: Instant) -> bool {
+    last_started
+        .is_none_or(|last| now.saturating_duration_since(last) >= POPUP_ACCOUNT_REFRESH_COOLDOWN)
+}
+
+/// Request one non-blocking refresh for the account popup after it becomes
+/// visible. The popup keeps rendering its cached state immediately; the
+/// existing `codex-accounts-updated` event delivers successful lane updates.
+/// A cooldown prevents repeated hover transitions from creating request storms.
+pub(crate) fn request_popup_account_refresh(app: &tauri::AppHandle) {
+    if ACCOUNT_LANE_REFRESH_IN_FLIGHT.load(Ordering::Acquire) {
+        write_popup_runtime_trace(
+            "B_request_popup_account_refresh",
+            serde_json::json!({
+                "decision": "SKIP_IN_FLIGHT"
+            }),
+        );
+        return;
+    }
+
+    let now = Instant::now();
+    let last_refresh = LAST_POPUP_ACCOUNT_REFRESH.get_or_init(|| Mutex::new(None));
+    let Ok(mut last_started) = last_refresh.lock() else {
+        write_popup_runtime_trace(
+            "B_request_popup_account_refresh",
+            serde_json::json!({
+                "decision": "SKIP_LOCK_ERROR"
+            }),
+        );
+        return;
+    };
+    if !popup_refresh_due(*last_started, now) {
+        write_popup_runtime_trace(
+            "B_request_popup_account_refresh",
+            serde_json::json!({
+                "decision": "SKIP_COOLDOWN"
+            }),
+        );
+        return;
+    }
+    *last_started = Some(now);
+    drop(last_started);
+
+    write_popup_runtime_trace(
+        "B_request_popup_account_refresh",
+        serde_json::json!({
+            "decision": "START"
+        }),
+    );
+
+    let app = app.clone();
+    let permits = Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_ACCOUNT_FETCHES));
+    tauri::async_runtime::spawn(async move {
+        refresh_codex_account_lanes(app, permits).await;
+    });
+}
+
+/// Reconcile persisted accounts with accounts discovered from managed homes.
+///
+/// The boolean reports whether at least one account was newly discovered and
+/// therefore needs to be written to the account store. Keeping this decision
+/// explicit prevents every read from rewriting the protected store while
+/// still giving first-time discoveries a stable UUID for later commands.
+fn reconcile_codex_accounts(
+    existing: &[CodexAccount],
+    managed: &[CodexAccount],
+    ambient: Option<CodexAccount>,
+) -> (Vec<CodexAccount>, bool) {
+    let mut merged: Vec<CodexAccount> = managed.to_vec();
     if let Some(ambient) = ambient {
         if let Some(entry) = merged.iter_mut().find(|account| account.matches(&ambient)) {
             entry.merge_from(&ambient);
@@ -50,10 +177,33 @@ pub(crate) fn load_codex_accounts() -> Result<Vec<CodexAccount>, String> {
         .collect();
 
     // Add any newly discovered accounts that are not yet persisted.
+    let mut has_new_accounts = false;
     for candidate in &merged {
         if !reconciled.iter().any(|account| account.matches(candidate)) {
+            has_new_accounts = true;
             reconciled.push(candidate.clone());
         }
+    }
+
+    (reconciled, has_new_accounts)
+}
+
+/// All stored + discovered Codex accounts, with the stored list preferred.
+pub(crate) fn load_codex_accounts() -> Result<Vec<CodexAccount>, String> {
+    let store = AccountStore::new();
+    let existing = store.load_accounts().map_err(|e| e.to_string())?;
+
+    let manager = CodexAccountManager::new();
+    let managed = manager
+        .discover_managed_accounts(&existing)
+        .map_err(|e| e.to_string())?;
+    let ambient = manager.discover_ambient_account(&existing);
+
+    let (reconciled, has_new_accounts) = reconcile_codex_accounts(&existing, &managed, ambient);
+    if has_new_accounts {
+        // Persist only first-time discoveries. `persist_codex_accounts` retains
+        // the existing removedAccounts list and all metadata already in the store.
+        persist_codex_accounts(&reconciled)?;
     }
 
     Ok(reconciled)
@@ -84,20 +234,44 @@ pub(crate) async fn refresh_codex_account_lanes(
     app: tauri::AppHandle,
     fetch_permits: Arc<tokio::sync::Semaphore>,
 ) {
+    if ACCOUNT_LANE_REFRESH_IN_FLIGHT.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let _refresh_guard = AccountLaneRefreshGuard;
+    write_popup_runtime_trace("C_refresh_codex_account_lanes_start", serde_json::json!({}));
+
     let accounts = match load_codex_accounts() {
         Ok(accounts) => accounts,
         Err(e) => {
             tracing::warn!("codex account lanes: failed to load accounts: {e}");
+            write_popup_runtime_trace(
+                "C_refresh_codex_account_lanes_end",
+                serde_json::json!({
+                    "result": "ACCOUNT_LOAD_ERROR"
+                }),
+            );
             return;
         }
     };
     if accounts.is_empty() {
+        write_popup_runtime_trace(
+            "C_refresh_codex_account_lanes_end",
+            serde_json::json!({
+                "result": "NO_ACCOUNTS"
+            }),
+        );
         return;
     }
 
+    let snapshots_before = SnapshotStore::new().load().unwrap_or_default();
+    let before_by_id = snapshots_before
+        .iter()
+        .map(|(id, snapshot)| (*id, snapshot.updated_at.to_rfc3339()))
+        .collect::<HashMap<_, _>>();
     let mut handles = Vec::with_capacity(accounts.len());
-    for account in accounts {
+    for (account_index, account) in accounts.into_iter().enumerate() {
         let permits = Arc::clone(&fetch_permits);
+        let snapshot_timestamp_before = before_by_id.get(&account.id).cloned();
         handles.push(tokio::spawn(async move {
             let Ok(_permit) = permits.acquire_owned().await else {
                 return None;
@@ -105,39 +279,98 @@ pub(crate) async fn refresh_codex_account_lanes(
             let api = CodexAccountApi::new();
             let home_path = account.codex_home_path.clone();
             let email_hint = account.email_hint.clone();
+            let account_id = account.id;
             match tokio::time::timeout(
                 std::time::Duration::from_secs(DEFAULT_FETCH_TIMEOUT_SECONDS),
                 api.fetch_snapshot(&home_path, email_hint.as_deref(), true),
             )
             .await
             {
-                Ok(Ok(snapshot)) => Some((account.id, snapshot)),
+                Ok(Ok(snapshot)) => {
+                    write_popup_runtime_trace(
+                        "D_account_refresh",
+                        serde_json::json!({
+                            "account": account_index + 1,
+                            "idSuffix": account_suffix(account_id),
+                            "result": "SUCCESS",
+                            "snapshotTimestampBefore": snapshot_timestamp_before,
+                            "snapshotTimestampAfter": snapshot.updated_at.to_rfc3339(),
+                        }),
+                    );
+                    Some((account_id, snapshot))
+                }
                 Ok(Err(e)) => {
-                    tracing::debug!(
-                        "codex account lane {} failed: {}",
-                        account.id,
-                        into_api_message(e)
+                    let category = api_error_category(&e);
+                    let message = into_api_message(e);
+                    tracing::debug!("codex account lane {} failed: {}", account_id, message);
+                    write_popup_runtime_trace(
+                        "D_account_refresh",
+                        serde_json::json!({
+                            "account": account_index + 1,
+                            "idSuffix": account_suffix(account_id),
+                            "result": "FAILURE",
+                            "errorCategory": category,
+                        }),
                     );
                     None
                 }
                 Err(_) => {
-                    tracing::debug!("codex account lane {} timed out", account.id);
+                    tracing::debug!("codex account lane {} timed out", account_id);
+                    write_popup_runtime_trace(
+                        "D_account_refresh",
+                        serde_json::json!({
+                            "account": account_index + 1,
+                            "idSuffix": account_suffix(account_id),
+                            "result": "FAILURE",
+                            "errorCategory": "NETWORK",
+                        }),
+                    );
                     None
                 }
             }
         }));
     }
 
-    let mut snapshots = SnapshotStore::new().load().unwrap_or_default();
+    let mut snapshots = snapshots_before;
+    let before = before_by_id
+        .into_iter()
+        .map(|(id, timestamp)| (account_suffix(id), timestamp))
+        .collect::<HashMap<_, _>>();
     for handle in handles {
         if let Ok(Some((id, snapshot))) = handle.await {
             snapshots.insert(id, snapshot);
         }
     }
-    if let Err(e) = SnapshotStore::new().save(&snapshots) {
+    let save_result = SnapshotStore::new().save(&snapshots);
+    write_popup_runtime_trace(
+        "E_snapshot_store_write",
+        serde_json::json!({
+            "result": if save_result.is_ok() { "SUCCESS" } else { "FAILURE" },
+            "snapshotTimestampBefore": before,
+        }),
+    );
+    if let Err(e) = save_result {
         tracing::warn!("codex account lanes: failed to persist snapshots: {e}");
     }
-    events::emit_codex_accounts_updated(&app);
+    let emit_result = events::emit_codex_accounts_updated(&app);
+    write_popup_runtime_trace(
+        "F_codex_accounts_updated_emit",
+        serde_json::json!({
+            "result": if emit_result.is_ok() { "SUCCESS" } else { "FAILURE" },
+        }),
+    );
+    write_popup_runtime_trace(
+        "C_refresh_codex_account_lanes_end",
+        serde_json::json!({
+            "result": "COMPLETE"
+        }),
+    );
+}
+
+#[tauri::command]
+pub fn popup_runtime_trace(point: String, detail: serde_json::Value) -> Result<String, String> {
+    write_popup_runtime_trace(&point, detail);
+    Ok(popup_runtime_trace_path().to_string_lossy().into_owned())
 }
 
 #[tauri::command]
@@ -311,6 +544,39 @@ fn into_api_message(error: CodexApiError) -> String {
 pub struct CodexAccountsStateBridge {
     pub accounts: Vec<CodexAccount>,
     pub snapshots: HashMap<Uuid, codexbar::codex_accounts::AccountUsageSnapshot>,
+    pub active_account_id: Option<Uuid>,
+    pub runtime_trace_id: String,
+}
+
+fn active_codex_account_id(accounts: &[CodexAccount]) -> Option<Uuid> {
+    let active = CodexAccountManager::new().load_active_identity()?;
+    let normalize = |value: Option<&str>| {
+        value
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_lowercase)
+    };
+    let provider_account_id = normalize(active.provider_account_id.as_deref());
+    let auth_subject = normalize(active.auth_subject.as_deref());
+    let email = normalize(active.email.as_deref());
+
+    accounts
+        .iter()
+        .find(|account| {
+            provider_account_id.is_some()
+                && account.normalized_provider_account_id() == provider_account_id
+        })
+        .or_else(|| {
+            accounts.iter().find(|account| {
+                auth_subject.is_some() && account.normalized_auth_subject() == auth_subject
+            })
+        })
+        .or_else(|| {
+            accounts
+                .iter()
+                .find(|account| email.is_some() && account.normalized_email_hint() == email)
+        })
+        .map(|account| account.id)
 }
 
 #[tauri::command]
@@ -318,9 +584,12 @@ pub fn get_codex_accounts_state(
     state: tauri::State<'_, Mutex<AppState>>,
 ) -> Result<CodexAccountsStateBridge, String> {
     let _guard = state.lock().map_err(|e| e.to_string())?;
+    let accounts = load_codex_accounts()?;
     Ok(CodexAccountsStateBridge {
-        accounts: load_codex_accounts()?,
+        active_account_id: active_codex_account_id(&accounts),
+        accounts,
         snapshots: codex_account_snapshots()?,
+        runtime_trace_id: popup_runtime_trace_id().to_string(),
     })
 }
 
@@ -358,5 +627,97 @@ mod tests {
         let json = serde_json::to_value(sample_account()).unwrap();
         assert!(json.get("codexHomePath").is_some());
         assert!(json.get("providerAccountId").is_some());
+    }
+
+    #[test]
+    fn popup_refresh_cooldown_allows_first_and_post_cooldown_requests() {
+        let now = Instant::now();
+        assert!(popup_refresh_due(None, now));
+        assert!(!popup_refresh_due(Some(now), now + Duration::from_secs(59)));
+        assert!(popup_refresh_due(Some(now), now + Duration::from_secs(60)));
+    }
+
+    #[test]
+    fn discovered_account_id_is_stable_after_persistence_and_preserves_metadata() {
+        let root = std::env::temp_dir().join(format!("codexbar-account-test-{}", Uuid::new_v4()));
+        let support_root = root.join("codex-accounts");
+        let managed_home = support_root.join("managed-homes").join("account-02");
+        std::fs::create_dir_all(&managed_home).unwrap();
+        std::fs::write(
+            managed_home.join("auth.json"),
+            br#"{"tokens":{"access_token":"fixture-account-b","account_id":"account-b"}}"#,
+        )
+        .unwrap();
+
+        let accounts_path = support_root.join("accounts.json");
+        let store = AccountStore::with_path(accounts_path.clone());
+        assert!(!accounts_path.exists());
+        assert!(managed_home.join("auth.json").exists());
+
+        codexbar::codex_accounts::file_locations::with_app_support_directory(support_root.clone());
+        codexbar::codex_accounts::file_locations::with_ambient_codex_home(
+            root.join("ambient-codex"),
+        );
+
+        let first = load_codex_accounts().unwrap();
+        let first_id = first
+            .iter()
+            .find(|account| account.codex_home_path == managed_home)
+            .unwrap()
+            .id;
+        assert!(accounts_path.exists());
+
+        let second = load_codex_accounts().unwrap();
+        let second_id = second
+            .iter()
+            .find(|account| account.codex_home_path == managed_home)
+            .unwrap()
+            .id;
+        assert_eq!(first_id, second_id);
+
+        let existing_home = root.join("external-existing");
+        let existing = CodexAccount::new(
+            Uuid::new_v4(),
+            Some("keep-this-nickname".to_string()),
+            Some("existing@example.com".to_string()),
+            None,
+            Some("existing-account".to_string()),
+            existing_home,
+            codexbar::codex_accounts::CodexAccountSource::ManagedByApp,
+            codexbar::codex_accounts::utc_now(),
+            codexbar::codex_accounts::utc_now(),
+            None,
+        );
+        let removed = codexbar::codex_accounts::RemovedAccountIdentity::from_account(&existing);
+        let mut with_metadata = second;
+        with_metadata.push(existing.clone());
+        store
+            .save(&with_metadata, Some(std::slice::from_ref(&removed)))
+            .unwrap();
+
+        let second_managed_home = support_root.join("managed-homes").join("account-03");
+        std::fs::create_dir_all(&second_managed_home).unwrap();
+        std::fs::write(
+            second_managed_home.join("auth.json"),
+            br#"{"tokens":{"access_token":"fixture-account-c","account_id":"account-c"}}"#,
+        )
+        .unwrap();
+        let _ = load_codex_accounts().unwrap();
+
+        let (loaded, removed_after) = store.load().unwrap();
+        assert_eq!(
+            loaded
+                .iter()
+                .find(|account| account.codex_home_path == existing.codex_home_path)
+                .unwrap()
+                .nickname
+                .as_deref(),
+            Some("keep-this-nickname")
+        );
+        assert_eq!(removed_after.len(), 1);
+
+        codexbar::codex_accounts::file_locations::clear_app_support_directory_override();
+        codexbar::codex_accounts::file_locations::clear_ambient_codex_home_override();
+        let _ = std::fs::remove_dir_all(root);
     }
 }

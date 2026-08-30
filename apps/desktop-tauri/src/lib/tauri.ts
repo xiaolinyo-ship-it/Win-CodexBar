@@ -528,3 +528,10 @@ export function codexAccountRestartDesktop(
 export function getCodexAccountsState(): Promise<CodexAccountsStateBridge> {
   return invoke<CodexAccountsStateBridge>("get_codex_accounts_state");
 }
+
+export function popupRuntimeTrace(
+  point: string,
+  detail: Record<string, unknown>,
+): Promise<string> {
+  return invoke<string>("popup_runtime_trace", { point, detail });
+}

@@ -40,6 +40,7 @@ import { LocaleProvider } from "../i18n/LocaleProvider";
 import { buildBundle } from "../test/localeHarness";
 import type {
   BootstrapState,
+  CodexAccountUsageSnapshot,
   ProviderUsageSnapshot,
   RateWindowSnapshot,
   SettingsSnapshot,
@@ -93,6 +94,7 @@ function snapshot(
       resetsAt?: string | null;
       resetDescription?: string | null;
     };
+    fetchDurationMs?: number | null;
   } = {},
 ): ProviderUsageSnapshot {
   const primary = rateWindow(used, opts);
@@ -123,6 +125,34 @@ function snapshot(
     pace: null,
     accountOrganization: null,
     trayStatusLabel: null,
+    fetchDurationMs: opts.fetchDurationMs ?? null,
+  };
+}
+
+function accountUsageSnapshot(
+  primaryRemaining: number,
+  secondaryRemaining = 50,
+): CodexAccountUsageSnapshot {
+  return {
+    email: null,
+    providerAccountId: null,
+    plan: "pro",
+    allowed: true,
+    limitReached: false,
+    primaryWindow: {
+      usedPercent: 100 - primaryRemaining,
+      remainingPercent: primaryRemaining,
+      resetAt: null,
+      limitWindowSeconds: 18_000,
+    },
+    secondaryWindow: {
+      usedPercent: 100 - secondaryRemaining,
+      remainingPercent: secondaryRemaining,
+      resetAt: "2026-09-06T00:00:00Z",
+      limitWindowSeconds: 604_800,
+    },
+    credits: null,
+    updatedAt: "2026-08-30T08:50:01Z",
   };
 }
 
@@ -286,6 +316,101 @@ describe("FloatBar", () => {
       expect(pill?.textContent).not.toContain("D");
       expect(pill?.textContent).not.toContain("resets in");
       expect(pill?.textContent).not.toContain("Codex");
+    });
+  });
+
+  it("uses the active account snapshot for the Codex values shown in the main bar", async () => {
+    tauriMocks.getCachedProviders.mockResolvedValue([
+      snapshot("codex", "Codex", 36, {
+        secondary: { used: 21, resetsAt: "2026-09-06T00:00:00Z" },
+      }),
+    ]);
+    tauriMocks.getCodexAccountsState.mockResolvedValue({
+      accounts: [],
+      activeAccountId: "active-account",
+      snapshots: {
+        "active-account": {
+          email: null,
+          providerAccountId: null,
+          plan: "pro",
+          allowed: true,
+          limitReached: false,
+          primaryWindow: {
+            usedPercent: 40,
+            remainingPercent: 60,
+            resetAt: null,
+            limitWindowSeconds: 18_000,
+          },
+          secondaryWindow: {
+            usedPercent: 22,
+            remainingPercent: 78,
+            resetAt: "2026-09-06T00:00:00Z",
+            limitWindowSeconds: 604_800,
+          },
+          credits: null,
+          updatedAt: "2026-08-30T08:50:01Z",
+        },
+      },
+    });
+    tauriMocks.getSettingsSnapshot.mockResolvedValue(settings());
+
+    const { container } = renderFloatBar(bootstrap());
+
+    await waitFor(() => {
+      const text = container.querySelector(".floatbar__pill")?.textContent ?? "";
+      expect(text).toContain("5h60%");
+      expect(text).toContain("W78%");
+      expect(text).not.toContain("5h64%");
+      expect(text).not.toContain("W79%");
+    });
+  });
+
+  it("shows a green network dot when any Codex account has a displayed 100 percent value", async () => {
+    tauriMocks.getCachedProviders.mockResolvedValue([
+      snapshot("codex", "Codex", 50, { fetchDurationMs: 8_000 }),
+    ]);
+    tauriMocks.getCodexAccountsState.mockResolvedValue({
+      accounts: [],
+      activeAccountId: null,
+      snapshots: {
+        "inactive-full-account": accountUsageSnapshot(100),
+      },
+    });
+
+    const { container } = renderFloatBar(bootstrap());
+
+    await waitFor(() => {
+      expect(
+        container.querySelector<HTMLElement>(".floatbar__network-dot")?.dataset.networkState,
+      ).toBe("full");
+    });
+  });
+
+  it("shows a red network dot when the latest Codex refresh exceeds five seconds", async () => {
+    tauriMocks.getCachedProviders.mockResolvedValue([
+      snapshot("codex", "Codex", 50, { fetchDurationMs: 5_001 }),
+    ]);
+
+    const { container } = renderFloatBar(bootstrap());
+
+    await waitFor(() => {
+      expect(
+        container.querySelector<HTMLElement>(".floatbar__network-dot")?.dataset.networkState,
+      ).toBe("slow");
+    });
+  });
+
+  it("shows a white network dot after a successful Codex refresh within five seconds", async () => {
+    tauriMocks.getCachedProviders.mockResolvedValue([
+      snapshot("codex", "Codex", 50, { fetchDurationMs: 5_000 }),
+    ]);
+
+    const { container } = renderFloatBar(bootstrap());
+
+    await waitFor(() => {
+      expect(
+        container.querySelector<HTMLElement>(".floatbar__network-dot")?.dataset.networkState,
+      ).toBe("clear");
     });
   });
 

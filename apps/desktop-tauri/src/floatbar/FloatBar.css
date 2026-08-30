@@ -36,6 +36,12 @@ body.accounts-popup-window #root {
   padding: 0;
 }
 
+body.accounts-popup-window .accounts-popup-window-root {
+  background: transparent !important;
+  margin: 0;
+  padding: 0;
+}
+
 body.accounts-popup-window .floatbar__accounts-popup {
   margin: 0;
   /* 051 compact factor: keep the 050 FloatBar scale baseline, then tune only
@@ -266,8 +272,9 @@ body.accounts-popup-window .floatbar__accounts-popup {
   display: flex;
   flex-direction: column;
   gap: calc(2px * var(--popup-scale, 1));
-  width: fit-content;
-  max-width: calc(100vw - 16px);
+  width: 312px;
+  min-width: 312px;
+  max-width: 312px;
   height: max-content;
   max-height: none;
   padding: calc(3px * var(--popup-scale, 1));
@@ -275,6 +282,7 @@ body.accounts-popup-window .floatbar__accounts-popup {
   overflow: visible;
   border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: calc(12px * var(--floatbar-scale, 1));
+  opacity: 0.8;
   background: rgba(23, 31, 43, 0.96);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   color: rgba(245, 248, 252, 0.96);
@@ -282,19 +290,22 @@ body.accounts-popup-window .floatbar__accounts-popup {
   user-select: none;
 }
 .floatbar__accounts-list {
-  display: flex;
-  flex-direction: column;
-  gap: calc(3px * var(--popup-scale, 1));
-  width: fit-content;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: calc(8px * var(--popup-scale, 1));
+  row-gap: calc(3px * var(--popup-scale, 1));
+  width: 100%;
   max-width: 100%;
   min-width: 0;
 }
 .floatbar__account-row {
   display: grid;
-  grid-template-columns: minmax(calc(128px * var(--popup-scale, 1)), calc(168px * var(--popup-scale, 1))) max-content;
+  grid-column: 1 / -1;
+  /* All rows share the longest account-name track so 5h and every following
+   * metric begin on the same columns within the fixed-width popup. */
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: calc(6px * var(--popup-scale, 1));
-  width: max-content;
+  width: 100%;
   max-width: 100%;
   min-width: 0;
   box-sizing: border-box;
@@ -358,12 +369,20 @@ body.accounts-popup-window .floatbar__accounts-popup {
   white-space: nowrap;
 }
 .floatbar__account-metrics {
-  gap: calc(6px * var(--popup-scale, 1));
+  display: grid;
+  grid-template-columns:
+    calc(42px * var(--popup-scale, 1))
+    calc(34px * var(--popup-scale, 1))
+    calc(31px * var(--popup-scale, 1))
+    calc(54px * var(--popup-scale, 1));
+  gap: calc(4px * var(--popup-scale, 1));
   padding-left: 0;
   color: #9be8b5;
   font-size: calc(10px * var(--popup-scale, 1));
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
 }
 .floatbar__account-metric span,
 .floatbar__account-reset,
@@ -375,6 +394,10 @@ body.accounts-popup-window .floatbar__accounts-popup {
 .floatbar__account-expiry {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.floatbar__account-expiry {
+  flex: 0 0 calc(54px * var(--popup-scale, 1));
+  width: calc(54px * var(--popup-scale, 1));
 }
 .floatbar__accounts-error,
 .floatbar__accounts-status {
@@ -533,4 +556,58 @@ body.accounts-popup-window .floatbar__accounts-popup {
 }
 .floatbar--floating.floatbar--light-bg .floatbar__handle:hover {
   background-color: rgba(20, 22, 26, 0.18);
+}
+
+/* The drag affordance doubles as the Codex network indicator. Keep one solid
+ * dot in every FloatBar style; state colors are assigned by FloatBar.tsx. */
+.floatbar .floatbar__handle.floatbar__network-dot,
+.floatbar--vertical .floatbar__handle.floatbar__network-dot {
+  width: calc(7px * var(--floatbar-scale, 1));
+  height: calc(7px * var(--floatbar-scale, 1));
+  border-radius: 50%;
+  background-image: none;
+  background-color: rgba(255, 255, 255, 0.68);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.16);
+  opacity: 0.72;
+}
+.floatbar .floatbar__handle.floatbar__network-dot:not(.floatbar__network-dot--slow):not(.floatbar__network-dot--full),
+.floatbar--vertical .floatbar__handle.floatbar__network-dot:not(.floatbar__network-dot--slow):not(.floatbar__network-dot--full) {
+  animation: floatbar-network-dot-breathe 2.1s ease-in-out infinite;
+}
+@keyframes floatbar-network-dot-breathe {
+  0%,
+  100% {
+    opacity: 0.62;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.16), 0 0 0 0 rgba(255, 255, 255, 0);
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.84;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.12), 0 0 5px 1px rgba(255, 255, 255, 0.16);
+    transform: scale(1.04);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .floatbar .floatbar__handle.floatbar__network-dot:not(.floatbar__network-dot--slow):not(.floatbar__network-dot--full),
+  .floatbar--vertical .floatbar__handle.floatbar__network-dot:not(.floatbar__network-dot--slow):not(.floatbar__network-dot--full) {
+    animation: none;
+  }
+}
+.floatbar .floatbar__handle.floatbar__network-dot--slow {
+  background-color: #ef4444;
+  opacity: 1;
+}
+.floatbar .floatbar__handle.floatbar__network-dot--full {
+  background-color: #22c55e;
+  opacity: 1;
+}
+.floatbar .floatbar__handle.floatbar__network-dot:hover {
+  background-color: rgba(255, 255, 255, 0.78);
+  filter: brightness(1.12);
+}
+.floatbar .floatbar__handle.floatbar__network-dot--slow:hover {
+  background-color: #ef4444;
+}
+.floatbar .floatbar__handle.floatbar__network-dot--full:hover {
+  background-color: #22c55e;
 }

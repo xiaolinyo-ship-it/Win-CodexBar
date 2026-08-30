@@ -9,6 +9,7 @@ import { LocaleProvider } from "../i18n/LocaleProvider";
 
 const tauriMocks = vi.hoisted(() => ({
   getCodexAccountsState: vi.fn(),
+  popupRuntimeTrace: vi.fn(),
   codexAccountSwitch: vi.fn(),
   refreshProviders: vi.fn(),
   getLocaleStrings: vi.fn(),
@@ -92,6 +93,7 @@ describe("CodexAccountsPopup", () => {
     vi.clearAllMocks();
     tauriMocks.codexAccountSwitch.mockResolvedValue({});
     tauriMocks.refreshProviders.mockResolvedValue(undefined);
+    tauriMocks.popupRuntimeTrace.mockResolvedValue("");
     tauriMocks.getLocaleStrings.mockResolvedValue(buildBundle({}));
     eventMocks.listen.mockResolvedValue(() => {});
   });
@@ -129,6 +131,28 @@ describe("CodexAccountsPopup", () => {
     expect(rows[1].textContent).toContain("到期 —");
   });
 
+  it("renders the three locked account expiry dates", async () => {
+    tauriMocks.getCodexAccountsState.mockResolvedValue({
+      accounts: [
+        account("a", { expiresAt: "2026-09-24T00:00:00Z" }),
+        account("b", { expiresAt: "2026-09-26T00:00:00Z" }),
+        account("c", { expiresAt: "2026-09-09T00:00:00Z" }),
+      ],
+      snapshots: { a: snapshot(10), b: snapshot(20), c: snapshot(30) },
+    });
+    const { container } = render(
+      <LocaleProvider>
+        <CodexAccountsPopup hideEmail={false} />
+      </LocaleProvider>,
+    );
+
+    await screen.findByText("account-a");
+    const rows = container.querySelectorAll(".floatbar__account-row");
+    expect(rows[0].textContent).toContain("到期 09.24");
+    expect(rows[1].textContent).toContain("到期 09.26");
+    expect(rows[2].textContent).toContain("到期 09.09");
+  });
+
   it("renders remaining percentages from each window instead of used percentages", async () => {
     tauriMocks.getCodexAccountsState.mockResolvedValue({
       accounts: [account("a"), account("b")],
@@ -151,6 +175,25 @@ describe("CodexAccountsPopup", () => {
     expect(rows[1].textContent).toContain("W 100%");
     expect(rows[0].textContent).not.toContain("5h 0%");
     expect(rows[0].textContent).not.toContain("W 67%");
+  });
+
+  it("listens on the popup webview window target and reloads after an account update", async () => {
+    renderPopup();
+    await screen.findByText("account-a");
+
+    expect(eventMocks.listen).toHaveBeenCalledWith(
+      "codex-accounts-updated",
+      expect.any(Function),
+    );
+
+    const accountUpdateCall = (eventMocks.listen.mock.calls as unknown[][]).find(
+      ([event]) => event === "codex-accounts-updated",
+    );
+    const listener = accountUpdateCall?.[1] as (() => void) | undefined;
+    listener?.();
+    await waitFor(() => {
+      expect(tauriMocks.getCodexAccountsState).toHaveBeenCalledTimes(2);
+    });
   });
 
   it("does not switch the active account and calls the existing switch once for another row", async () => {

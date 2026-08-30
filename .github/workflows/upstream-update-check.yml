@@ -1,0 +1,88 @@
+name: Win-CodexBar upstream update check
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      UPSTREAM_REPOSITORY: steipete/CodexBar
+      LOCAL_BASE_TAG: v0.55.0
+      LOCAL_BASE_COMMIT: bdf0773f66c60810886037cfe5f160e0a9fa4fe7
+    steps:
+      - name: Check out source metadata
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Read upstream refs
+        id: upstream
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          head="$(git ls-remote "https://github.com/${UPSTREAM_REPOSITORY}.git" refs/heads/main | awk '{print $1}')"
+          latest_tag="$(git ls-remote --tags --refs "https://github.com/${UPSTREAM_REPOSITORY}.git" 'refs/tags/v*' | awk '{print $2}' | sed 's#refs/tags/##' | sort -V | tail -n1)"
+          release="$(gh api "repos/${UPSTREAM_REPOSITORY}/releases/latest" --jq '.tag_name' 2>/dev/null || true)"
+          {
+            echo "head=${head}"
+            echo "latest_tag=${latest_tag}"
+            echo "latest_release=${release:-NOT_FOUND}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Write review artifact
+        shell: bash
+        env:
+          UPSTREAM_HEAD: ${{ steps.upstream.outputs.head }}
+          UPSTREAM_TAG: ${{ steps.upstream.outputs.latest_tag }}
+          UPSTREAM_RELEASE: ${{ steps.upstream.outputs.latest_release }}
+        run: |
+          set -euo pipefail
+          mkdir -p upstream-update-report
+          {
+            echo "# Win-CodexBar upstream update observation"
+            echo
+            echo "- Observed at: $(TZ=Asia/Shanghai date +%Y-%m-%dT%H:%M:%S%:z)"
+            echo "- Upstream repository: https://github.com/${UPSTREAM_REPOSITORY}"
+            echo "- Upstream main: ${UPSTREAM_HEAD}"
+            echo "- Latest tag: ${UPSTREAM_TAG}"
+            echo "- Latest release: ${UPSTREAM_RELEASE}"
+            echo "- Local base tag: ${LOCAL_BASE_TAG}"
+            echo "- Local base commit: ${LOCAL_BASE_COMMIT}"
+            echo
+            echo "This is observation only. No merge, build, install, or local runtime change was performed."
+          } > upstream-update-report/UPSTREAM_STATUS.md
+
+      - name: Upload observation
+        uses: actions/upload-artifact@v4
+        with:
+          name: win-codexbar-upstream-status
+          path: upstream-update-report/UPSTREAM_STATUS.md
+          retention-days: 30
+
+      - name: Create or update one review issue
+        if: steps.upstream.outputs.head != '' && (steps.upstream.outputs.head != env.LOCAL_BASE_COMMIT || steps.upstream.outputs.latest_tag != env.LOCAL_BASE_TAG)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_HEAD: ${{ steps.upstream.outputs.head }}
+          UPSTREAM_TAG: ${{ steps.upstream.outputs.latest_tag }}
+          UPSTREAM_RELEASE: ${{ steps.upstream.outputs.latest_release }}
+        run: |
+          set -euo pipefail
+          title="[upstream-sync] Win-CodexBar review required"
+          body="$(cat upstream-update-report/UPSTREAM_STATUS.md)"
+          issue="$(gh issue list --state open --search 'upstream-sync Win-CodexBar in:title' --json number --jq '.[0].number // empty')"
+          if [ -n "$issue" ]; then
+            gh issue edit "$issue" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi

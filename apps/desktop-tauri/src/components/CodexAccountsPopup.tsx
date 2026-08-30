@@ -11,6 +11,7 @@ import { maskEmail } from "./MenuCard";
 import {
   codexAccountSwitch,
   getCodexAccountsState,
+  popupRuntimeTrace,
   refreshProviders,
 } from "../lib/tauri";
 
@@ -66,9 +67,34 @@ export default function CodexAccountsPopup({ hideEmail }: CodexAccountsPopupProp
 
   const load = useCallback(async () => {
     try {
+      if (typeof popupRuntimeTrace === "function") {
+        await popupRuntimeTrace("H_load_start", {});
+      }
       const next: CodexAccountsStateBridge = await getCodexAccountsState();
+      const traceId = next.runtimeTraceId;
+      const stateSummary = next.accounts.map((account, index) => {
+        const snapshot = next.snapshots[account.id];
+        return {
+          account: index + 1,
+          idSuffix: account.id.slice(-4),
+          primary: snapshot?.primaryWindow?.remainingPercent ?? null,
+          secondary: snapshot?.secondaryWindow?.remainingPercent ?? null,
+          snapshotTimestamp: snapshot?.updatedAt ?? null,
+        };
+      });
+      if (traceId) {
+        if (typeof popupRuntimeTrace === "function") {
+          void popupRuntimeTrace("H_state_api_return", { state: stateSummary });
+          void popupRuntimeTrace("H_load_end", {});
+        }
+      }
       setAccounts(next.accounts);
       setSnapshots(next.snapshots);
+      if (traceId) {
+        if (typeof popupRuntimeTrace === "function") {
+          void popupRuntimeTrace("H_react_state_set", { state: stateSummary });
+        }
+      }
       setError(null);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err));
@@ -82,11 +108,25 @@ export default function CodexAccountsPopup({ hideEmail }: CodexAccountsPopupProp
   useEffect(() => {
     let cancelled = false;
     const unlistenPromise = listen("codex-accounts-updated", () => {
+      if (typeof popupRuntimeTrace === "function") {
+        void popupRuntimeTrace("G_listener_received", {});
+      }
       if (!cancelled) void load();
     });
+    void unlistenPromise
+      .then(() => {
+        if (typeof popupRuntimeTrace === "function") {
+          void popupRuntimeTrace("G_listener_ready", {});
+        }
+      })
+      .catch(() => {
+        if (typeof popupRuntimeTrace === "function") {
+          void popupRuntimeTrace("G_listener_error", { errorCategory: "OTHER" });
+        }
+      });
     return () => {
       cancelled = true;
-      void unlistenPromise.then((fn) => fn());
+      void unlistenPromise.then((fn) => fn()).catch(() => {});
     };
   }, [load]);
 
