@@ -272,9 +272,9 @@ body.accounts-popup-window .floatbar__accounts-popup {
   display: flex;
   flex-direction: column;
   gap: calc(2px * var(--popup-scale, 1));
-  width: 312px;
-  min-width: 312px;
-  max-width: 312px;
+  width: 324px;
+  min-width: 324px;
+  max-width: 324px;
   height: max-content;
   max-height: none;
   padding: calc(3px * var(--popup-scale, 1));
@@ -372,7 +372,7 @@ body.accounts-popup-window .floatbar__accounts-popup {
   display: grid;
   grid-template-columns:
     calc(42px * var(--popup-scale, 1))
-    calc(34px * var(--popup-scale, 1))
+    calc(42px * var(--popup-scale, 1))
     calc(31px * var(--popup-scale, 1))
     calc(54px * var(--popup-scale, 1));
   gap: calc(4px * var(--popup-scale, 1));

@@ -11,7 +11,7 @@ pub const FLOATBAR_LABEL: &str = "floatbar";
 pub const CODEX_ACCOUNTS_POPUP_LABEL: &str = "codex-accounts-popup";
 const ACCOUNTS_POPUP_GAP: i32 = 0;
 const ACCOUNTS_POPUP_VERTICAL_OFFSET: i32 = -12;
-const ACCOUNTS_POPUP_DEFAULT_WIDTH: f64 = 312.0;
+const ACCOUNTS_POPUP_DEFAULT_WIDTH: f64 = 324.0;
 const ACCOUNTS_POPUP_DEFAULT_HEIGHT: f64 = 120.0;
 // The popup card owns its visual opacity in CSS.  The native window must use
 // a full alpha value so WebView2 can preserve per-pixel transparency around
@@ -862,6 +862,11 @@ mod tests {
     #[test]
     fn accounts_popup_native_alpha_keeps_canvas_per_pixel_transparent() {
         assert_eq!(opacity_to_alpha(ACCOUNTS_POPUP_NATIVE_ALPHA), 255);
+    }
+
+    #[test]
+    fn accounts_popup_width_reserves_full_percentage_columns() {
+        assert_eq!(ACCOUNTS_POPUP_DEFAULT_WIDTH, 324.0);
     }
 
     #[test]

@@ -9,12 +9,13 @@ configuration export.
 - `LOCAL_SOURCE`: `C:\tools\Win-CodexBar`
 - `INSTALL_PATH`: `C:\Users\xiaolin\AppData\Local\Programs\CodexBar\codexbar.exe`
 - `RUNTIME_CORE`: `C:\Users\xiaolin\AppData\Roaming\CodexBar`
-- `INSTALL_SHA256`: `584FFB92E83FCAC2DAA3D7100F0C722F00F18B7E65462AFF7B308876BF627019`
-- `RUNNING_PID_AT_LOCK`: `9872`; parent process: `explorer.exe`
+- `INSTALL_SHA256`: `65167B955129AEB1A5DBBA3555FEFD29AA4E87575A9348B903E317EC591C459B`
+- `RUNNING_PID_AT_LOCK`: `19396`; parent process: `explorer.exe`
 - `LOCAL_BASE_TAG`: `v0.55.0`
 - `LOCAL_BASE_COMMIT`: `bdf0773f66c60810886037cfe5f160e0a9fa4fe7`
 - `UPSTREAM_REPOSITORY`: `https://github.com/steipete/CodexBar.git`
-- `ORIGIN_REPOSITORY`: `https://github.com/nesszer/Win-CodexBar.git`
+- `ORIGIN_REPOSITORY`: `https://github.com/xiaolinyo-ship-it/Win-CodexBar.git`
+- `SOURCE_FORK_REPOSITORY`: `https://github.com/nesszer/Win-CodexBar.git`
 - `UPSTREAM_HEAD_AT_AUDIT`: `efb952e0bf5f92e639959de549952ec73a88b9e9`
 - `UPSTREAM_LATEST_RELEASE_AT_AUDIT`: `v0.56.1`
 
@@ -30,7 +31,7 @@ source artifacts.
 
 | Area | Locked behavior | Main source files |
 | --- | --- | --- |
-| Native Popup | Independent Tauri native window; 312 px; opacity 0.8; vertical offset -12 px; layered outer transparency | `apps/desktop-tauri/src-tauri/src/floatbar/window.rs`, `apps/desktop-tauri/src/floatbar/CodexAccountsPopupWindow.tsx`, `apps/desktop-tauri/src/floatbar/FloatBar.css` |
+| Native Popup | Independent Tauri native window; 324 px; opacity 0.8; vertical offset -12 px; layered outer transparency; 5h/W tracks both reserve space for 100% | `apps/desktop-tauri/src-tauri/src/floatbar/window.rs`, `apps/desktop-tauri/src/floatbar/CodexAccountsPopupWindow.tsx`, `apps/desktop-tauri/src/floatbar/FloatBar.css` |
 | Account data | Popup and FloatBar consume the active account snapshot through `codex-accounts-updated`; expiry dates stay account-scoped | `apps/desktop-tauri/src-tauri/src/commands/codex_accounts.rs`, `apps/desktop-tauri/src-tauri/src/events.rs`, `apps/desktop-tauri/src/floatbar/FloatBar.tsx` |
 | Account switching | Popup selection uses the existing account-switch/restart path; credentials are not embedded in UI or logs | `apps/desktop-tauri/src/components/CodexAccountsPopup.tsx`, `apps/desktop-tauri/src/lib/tauri.ts` |
 | Network indicator | 7 px soft white breathing point; red for slow/error; green when any account is at 100%; reduced-motion is honored | `apps/desktop-tauri/src/floatbar/FloatBar.tsx`, `apps/desktop-tauri/src/floatbar/FloatBar.css` |
