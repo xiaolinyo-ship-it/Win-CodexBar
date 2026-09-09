@@ -8,7 +8,8 @@ use uuid::Uuid;
 
 use codexbar::codex_accounts::{
     AccountStore, CodexAccount, CodexAccountApi, CodexAccountManager, CodexAccountManagerError,
-    CodexApiError, CodexSwitchResult, SnapshotStore, restart_codex_desktop,
+    CodexAccountRuntime, CodexApiError, CodexSwitchResult, SnapshotStore,
+    file_locations::ambient_codex_home, restart_codex_desktop,
 };
 
 use crate::state::AppState;
@@ -71,7 +72,15 @@ fn api_error_category(error: &CodexApiError) -> &'static str {
     match error {
         CodexApiError::Network(_) => "NETWORK",
         CodexApiError::Parse(_) => "PARSE",
-        CodexApiError::Message(message) if message.contains("401") || message.contains("403") => {
+        CodexApiError::Message(message)
+            if message.contains("401")
+                || message.contains("403")
+                || message.contains("unauthorized")
+                || message.contains("refresh token")
+                || message.contains("Sign in again")
+                || message.contains("sign in again")
+                || message.contains("No refresh token") =>
+        {
             "AUTH"
         }
         CodexApiError::Message(message) if message.contains("HTTP") => "HTTP",
@@ -263,6 +272,15 @@ pub(crate) async fn refresh_codex_account_lanes(
         return;
     }
 
+    // The active account is represented by the ambient Codex home after a
+    // successful native OAuth login. The persisted registry can still retain
+    // that account's historical managed-home path (especially after a manual
+    // login or desktop restart). Read the active lane from the ambient home so
+    // the popup cannot keep showing a revoked/stale managed credential while
+    // the main provider is already showing the live account.
+    let active_account_id = active_codex_account_id(&accounts);
+    let ambient_home = ambient_codex_home();
+
     let snapshots_before = SnapshotStore::new().load().unwrap_or_default();
     let before_by_id = snapshots_before
         .iter()
@@ -272,34 +290,80 @@ pub(crate) async fn refresh_codex_account_lanes(
     for (account_index, account) in accounts.into_iter().enumerate() {
         let permits = Arc::clone(&fetch_permits);
         let snapshot_timestamp_before = before_by_id.get(&account.id).cloned();
+        let ambient_home = ambient_home.clone();
         handles.push(tokio::spawn(async move {
             let Ok(_permit) = permits.acquire_owned().await else {
                 return None;
             };
             let api = CodexAccountApi::new();
-            let home_path = account.codex_home_path.clone();
+            let home_path = if active_account_id == Some(account.id)
+                && ambient_home.join("auth.json").exists()
+            {
+                ambient_home.clone()
+            } else {
+                account.codex_home_path.clone()
+            };
             let email_hint = account.email_hint.clone();
             let account_id = account.id;
-            match tokio::time::timeout(
+            let (fetch_result, verification_mode) = match tokio::time::timeout(
                 std::time::Duration::from_secs(DEFAULT_FETCH_TIMEOUT_SECONDS),
                 api.fetch_snapshot(&home_path, email_hint.as_deref(), true),
             )
             .await
             {
-                Ok(Ok(snapshot)) => {
+                Ok(Ok(snapshot)) => (Ok(snapshot), "verified"),
+                Ok(Err(CodexApiError::Message(message)))
+                    if message == "Live API responses were inconsistent. The data could not be verified." =>
+                {
+                    // The provider-level OAuth read is already live and the
+                    // backend may legitimately change quota values between
+                    // consecutive reads. Keep the strict three-read check as
+                    // the first attempt, but do not leave the popup on an old
+                    // snapshot when only that consistency check failed.
+                    tracing::debug!(
+                        "codex account lane {} had inconsistent live reads; retrying one live read",
+                        account_id
+                    );
+                    match tokio::time::timeout(
+                        std::time::Duration::from_secs(DEFAULT_FETCH_TIMEOUT_SECONDS),
+                        api.fetch_snapshot(&home_path, email_hint.as_deref(), false),
+                    )
+                    .await
+                    {
+                        Ok(result) => (result, "single_retry"),
+                        Err(_) => (
+                            Err(CodexApiError::Message(
+                                "Timed out waiting for the Codex usage API.".to_string(),
+                            )),
+                            "single_retry",
+                        ),
+                    }
+                }
+                Ok(Err(e)) => (Err(e), "verified"),
+                Err(_) => (
+                    Err(CodexApiError::Message(
+                        "Timed out waiting for the Codex usage API.".to_string(),
+                    )),
+                    "verified",
+                ),
+            };
+
+            match fetch_result {
+                Ok(snapshot) => {
                     write_popup_runtime_trace(
                         "D_account_refresh",
                         serde_json::json!({
                             "account": account_index + 1,
                             "idSuffix": account_suffix(account_id),
                             "result": "SUCCESS",
+                            "verificationMode": verification_mode,
                             "snapshotTimestampBefore": snapshot_timestamp_before,
                             "snapshotTimestampAfter": snapshot.updated_at.to_rfc3339(),
                         }),
                     );
                     Some((account_id, snapshot))
                 }
-                Ok(Err(e)) => {
+                Err(e) => {
                     let category = api_error_category(&e);
                     let message = into_api_message(e);
                     tracing::debug!("codex account lane {} failed: {}", account_id, message);
@@ -310,19 +374,7 @@ pub(crate) async fn refresh_codex_account_lanes(
                             "idSuffix": account_suffix(account_id),
                             "result": "FAILURE",
                             "errorCategory": category,
-                        }),
-                    );
-                    None
-                }
-                Err(_) => {
-                    tracing::debug!("codex account lane {} timed out", account_id);
-                    write_popup_runtime_trace(
-                        "D_account_refresh",
-                        serde_json::json!({
-                            "account": account_index + 1,
-                            "idSuffix": account_suffix(account_id),
-                            "result": "FAILURE",
-                            "errorCategory": "NETWORK",
+                            "verificationMode": verification_mode,
                         }),
                     );
                     None
@@ -380,6 +432,8 @@ pub fn codex_accounts_list() -> Result<Vec<CodexAccount>, String> {
 
 #[tauri::command]
 pub async fn codex_account_add(app: tauri::AppHandle) -> Result<CodexAccount, String> {
+    let runtime = CodexAccountRuntime::new();
+    let _mutation = runtime.try_begin_mutation().map_err(into_user_message)?;
     let manager = CodexAccountManager::new();
     let account = tauri::async_runtime::spawn_blocking(move || manager.add_managed_account(None))
         .await
@@ -392,8 +446,41 @@ pub async fn codex_account_add(app: tauri::AppHandle) -> Result<CodexAccount, St
     Ok(account)
 }
 
+/// Re-run the native Codex OAuth flow for an existing managed account.
+///
+/// The login runner opens the normal Codex CLI browser flow in the account's
+/// isolated home. It never reads or exposes token contents to the frontend.
+#[tauri::command]
+pub async fn codex_account_reauthenticate(
+    app: tauri::AppHandle,
+    id: String,
+) -> Result<CodexAccount, String> {
+    let runtime = CodexAccountRuntime::new();
+    let _mutation = runtime.try_begin_mutation().map_err(into_user_message)?;
+    let accounts = load_codex_accounts()?;
+    let target = accounts
+        .iter()
+        .find(|account| account.id.to_string() == id)
+        .ok_or_else(|| "Codex account not found.".to_string())?
+        .clone();
+
+    let account = tauri::async_runtime::spawn_blocking(move || {
+        CodexAccountManager::new().reauthenticate(&target, None)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(into_user_message)?;
+
+    if let Err(e) = refresh_persisted_accounts(app) {
+        tracing::error!("failed to persist account after reauthentication: {e}");
+    }
+    Ok(account)
+}
+
 #[tauri::command]
 pub fn codex_account_remove(app: tauri::AppHandle, id: String) -> Result<(), String> {
+    let runtime = CodexAccountRuntime::new();
+    let _mutation = runtime.try_begin_mutation().map_err(into_user_message)?;
     let manager = CodexAccountManager::new();
     let accounts = load_codex_accounts()?;
     let target = accounts
@@ -404,6 +491,9 @@ pub fn codex_account_remove(app: tauri::AppHandle, id: String) -> Result<(), Str
     manager
         .remove_managed_files_if_owned(target)
         .map_err(into_user_message)?;
+    runtime
+        .invalidate_restart_for_removed_account(target)
+        .map_err(into_user_message)?;
 
     let remaining: Vec<CodexAccount> = accounts
         .into_iter()
@@ -411,6 +501,7 @@ pub fn codex_account_remove(app: tauri::AppHandle, id: String) -> Result<(), Str
         .collect();
     persist_codex_accounts(&remaining)?;
     events::emit_settings_changed(&app);
+    accounts_changed(&app);
     Ok(())
 }
 
@@ -419,6 +510,8 @@ pub async fn codex_account_switch(
     app: tauri::AppHandle,
     id: String,
 ) -> Result<CodexSwitchResult, String> {
+    let runtime = CodexAccountRuntime::new();
+    let _mutation = runtime.try_begin_mutation().map_err(into_user_message)?;
     let manager = CodexAccountManager::new();
     let accounts = load_codex_accounts()?;
     let target = accounts
@@ -435,18 +528,39 @@ pub async fn codex_account_switch(
     .map_err(|e| e.to_string())?
     .map_err(into_user_message)?;
 
-    // Materialized ambient account may need persisting.
-    if let Some(materialized) = &result.materialized_account {
-        let mut accounts = load_codex_accounts()?;
-        if let Some(entry) = accounts.iter_mut().find(|a| a.matches(materialized)) {
-            entry.merge_from(materialized);
-        } else {
-            accounts.push(materialized.clone());
-        }
-        persist_codex_accounts(&accounts)?;
+    runtime
+        .remember_restart(&result)
+        .map_err(into_user_message)?;
+
+    // Credential switching is already committed at this point. Metadata is
+    // useful but must not prevent the authoritative refresh from publishing.
+    persist_materialized_account(result.materialized_account.as_ref());
+
+    // Account switching changes the credential identity used by every
+    // detached surface. Invalidate any refresh that started before the copy
+    // above, then complete one authoritative refresh before notifying the UI.
+    // This prevents a late result for the previous account from replacing the
+    // new account with an empty/error snapshot, and avoids each surface
+    // starting its own competing refresh.
+    let settings = Settings::load();
+    let enabled_ids = settings.get_enabled_provider_ids();
+    let state = app.state::<Mutex<AppState>>();
+    if let Err(error) = invalidate_provider_refresh_and_prune_disabled(&state, &enabled_ids) {
+        tracing::warn!("failed to invalidate provider refresh after Codex switch: {error}");
+    }
+    if let Err(error) = do_refresh_providers(&app).await {
+        // The identity switch itself succeeded. Keep that result authoritative;
+        // the provider cache contains the per-provider error if the live read
+        // is unavailable, and the next scheduled refresh can retry it.
+        tracing::warn!("provider refresh after Codex switch failed: {error}");
     }
 
-    events::emit_settings_changed(&app);
+    // Account switching changes the identity used by every detached surface.
+    // It is not a persisted settings change: emitting settings-changed here
+    // makes provider hooks discard their in-flight snapshots and can leave the
+    // main floatbar empty after the switch.
+    accounts_changed(&app);
+    events::emit_codex_account_switched(&app);
     Ok(result)
 }
 
@@ -494,25 +608,45 @@ pub fn codex_account_snapshots()
 #[tauri::command]
 pub async fn codex_account_restart_desktop(
     _app: tauri::AppHandle,
-    session_root: Option<String>,
-    backup_destination: Option<String>,
-    restore_source: Option<String>,
+    switch_id: String,
 ) -> Result<(), String> {
+    let runtime = CodexAccountRuntime::new();
+    let _mutation = runtime.try_begin_mutation().map_err(into_user_message)?;
+    let active = CodexAccountManager::new().discover_ambient_account(&[]);
+    let pending = runtime
+        .pending_restart_for(&switch_id, active.as_ref())
+        .map_err(into_user_message)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let session_root = session_root.map(PathBuf::from);
-        let backup_destination = backup_destination.map(PathBuf::from);
-        let restore_source = restore_source.map(PathBuf::from);
         restart_codex_desktop(
             0.8,
-            session_root.as_deref(),
-            backup_destination.as_deref(),
-            restore_source.as_deref(),
+            None,
+            pending.desktop_session_backup_path.as_deref(),
+            pending.desktop_session_restore_path.as_deref(),
         )
     })
     .await
     .map_err(|e| e.to_string())?
     .map_err(|e| e.to_string())?;
+    runtime.clear_pending_restart().map_err(into_user_message)?;
     Ok(())
+}
+
+fn persist_materialized_account(materialized: Option<&CodexAccount>) {
+    let Some(materialized) = materialized else {
+        return;
+    };
+    let persist = || -> Result<(), String> {
+        let mut accounts = load_codex_accounts()?;
+        if let Some(entry) = accounts.iter_mut().find(|a| a.matches(materialized)) {
+            entry.merge_from(materialized);
+        } else {
+            accounts.push(materialized.clone());
+        }
+        persist_codex_accounts(&accounts)
+    };
+    if let Err(error) = persist() {
+        tracing::warn!("Codex account switched but account metadata could not be saved: {error}");
+    }
 }
 
 /// Merge discovered accounts back into the persisted list after identity
@@ -521,7 +655,14 @@ fn refresh_persisted_accounts(app: tauri::AppHandle) -> Result<(), String> {
     let accounts = load_codex_accounts()?;
     persist_codex_accounts(&accounts)?;
     events::emit_settings_changed(&app);
+    accounts_changed(&app);
     Ok(())
+}
+
+fn accounts_changed(app: &tauri::AppHandle) {
+    let _ = events::emit_codex_accounts_updated(app);
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || crate::tray_bridge::rebuild_tray_menu(&handle));
 }
 
 fn into_user_message(error: CodexAccountManagerError) -> String {

@@ -14,6 +14,7 @@ import MenuSurface, { MenuEmpty } from "../components/MenuSurface";
 import UpdateBanner from "../components/UpdateBanner";
 import ProviderGrid from "../components/ProviderGrid";
 import AgentSessions from "../components/AgentSessions";
+import GeminiAccountCards from "../components/GeminiAccountCards";
 
 /** Provider IDs that have a dashboard URL in the backend */
 const HAS_DASHBOARD = new Set([
@@ -48,6 +49,7 @@ export default function TrayPanel({ state }: { state: BootstrapState }) {
     refreshingProviderIds,
     refresh,
     hasCachedData,
+    geminiAccounts,
     trayScaleDraft,
     trayScale,
     trayScaleFillPercent,
@@ -137,7 +139,7 @@ export default function TrayPanel({ state }: { state: BootstrapState }) {
     );
   };
 
-  if (sorted.length === 0) {
+  if (sorted.length === 0 && geminiAccounts.length === 0) {
     return (
       <div className={revealClassName}>
         <MenuSurface
@@ -174,20 +176,20 @@ export default function TrayPanel({ state }: { state: BootstrapState }) {
         style={{ zoom: trayScale }}
       >
         {settings.agentSessionsEnabled && <AgentSessions />}
-        <ProviderGrid
-          providers={expectsDenseOverview ? denseTrayProviders : sorted}
-          selectedProviderId={selectedProviderId}
-          showAsUsed={settings.showAsUsed}
-          showProviderIcons={settings.switcherShowsIcons}
-          expanded={gridExpanded}
-          onExpandedChange={setGridExpanded}
-          onSelect={handleGridClick}
-          onReorder={handleReorder}
-          onGestureStart={handleGestureStart}
-          onGestureEnd={handleGestureEnd}
-        />
-        <div className="provider-grid__divider" />
-        {selectedProviderId === null && (
+        {sorted.length > 0 && <ProviderGrid
+            providers={expectsDenseOverview ? denseTrayProviders : sorted}
+            selectedProviderId={selectedProviderId}
+            showAsUsed={settings.showAsUsed}
+            showProviderIcons={settings.switcherShowsIcons}
+            expanded={gridExpanded}
+            onExpandedChange={setGridExpanded}
+            onSelect={handleGridClick}
+            onReorder={handleReorder}
+            onGestureStart={handleGestureStart}
+            onGestureEnd={handleGestureEnd}
+          />}
+        {sorted.length > 0 && <div className="provider-grid__divider" />}
+        {sorted.length > 0 && selectedProviderId === null && (
           <OverviewSpendSummary providerIds={sorted.map((provider) => provider.providerId)} t={t} />
         )}
         <div className="menu-stack">
@@ -200,12 +202,15 @@ export default function TrayPanel({ state }: { state: BootstrapState }) {
                   {column.map(renderProviderCard)}
                 </div>
               ))
-            : visibleProviders.map((p, idx) => (
+          : visibleProviders.map((p, idx) => (
                 <Fragment key={p.providerId}>
                   {idx > 0 && <div className="menu-stack__sep" />}
                   {renderProviderCard(p)}
                 </Fragment>
               ))}
+          {selectedProviderId === null && (
+            <GeminiAccountCards accounts={geminiAccounts} isRefreshing={isRefreshing} />
+          )}
         </div>
         {/* Context actions — detail mode only, matches macOS actionsSection */}
         {selectedProviderId && (HAS_DASHBOARD.has(selectedProviderId) || HAS_STATUS_PAGE.has(selectedProviderId)) && (

@@ -16,6 +16,7 @@ import type {
   ProviderLocalUsageSummary,
   ProviderSummary,
   ProviderUsageSnapshot,
+  GeminiAccountStatus,
   ProviderTokenAccountsBridge,
   TokenAccountSupportBridge,
   SettingsSnapshot,
@@ -124,6 +125,10 @@ export function refreshProvidersIfStale(): Promise<void> {
 
 export function getCachedProviders(): Promise<ProviderUsageSnapshot[]> {
   return invoke<ProviderUsageSnapshot[]>("get_cached_providers");
+}
+
+export function getGeminiAccountStatuses(): Promise<GeminiAccountStatus[]> {
+  return invoke<GeminiAccountStatus[]>("get_gemini_account_statuses");
 }
 
 export function getDeepSeekPricingStatus(): Promise<DeepSeekPricingStatus | null> {
@@ -491,6 +496,10 @@ export function codexAccountAdd(): Promise<CodexAccount> {
   return invoke<CodexAccount>("codex_account_add");
 }
 
+export function codexAccountReauthenticate(id: string): Promise<CodexAccount> {
+  return invoke<CodexAccount>("codex_account_reauthenticate", { id });
+}
+
 export function codexAccountRemove(id: string): Promise<void> {
   return invoke<void>("codex_account_remove", { id });
 }
@@ -513,16 +522,8 @@ export function codexAccountSnapshots(): Promise<
   );
 }
 
-export function codexAccountRestartDesktop(
-  sessionRoot?: string | null,
-  backupDestination?: string | null,
-  restoreSource?: string | null,
-): Promise<void> {
-  return invoke<void>("codex_account_restart_desktop", {
-    sessionRoot,
-    backupDestination,
-    restoreSource,
-  });
+export function codexAccountRestartDesktop(switchId: string): Promise<void> {
+  return invoke<void>("codex_account_restart_desktop", { switchId });
 }
 
 export function getCodexAccountsState(): Promise<CodexAccountsStateBridge> {

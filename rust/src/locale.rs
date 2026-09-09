@@ -528,6 +528,7 @@ locale_keys! {
     CodexAccountsAddButton,
     CodexAccountsSwitchButton,
     CodexAccountsFetchButton,
+    CodexAccountsReauthenticateButton,
     CodexAccountsRemoveButton,
     CodexAccountsEmpty,
     CodexAccountsSourceAmbient,

@@ -273,7 +273,7 @@ fn minimax_cookie_domain_follows_selected_region() {
     s.set_api_region(ProviderId::MiniMax, "cn");
     assert_eq!(
         super::provider_cookie_domain(ProviderId::MiniMax, &s),
-        Some("platform.minimaxi.com")
+        Some("platform.minimax.cn")
     );
 }
 
@@ -1285,7 +1285,7 @@ fn minimax_region_options_match_upstream_hosts() {
         labels,
         vec![
             "Global (platform.minimax.io)",
-            "China mainland (platform.minimaxi.com)"
+            "China mainland (platform.minimax.cn)"
         ]
     );
 }

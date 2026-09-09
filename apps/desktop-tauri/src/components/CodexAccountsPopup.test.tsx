@@ -4,11 +4,13 @@ import type {
   CodexAccount,
   CodexAccountUsageSnapshot,
   CodexAccountsStateBridge,
+  ProviderUsageSnapshot,
 } from "../types/bridge";
 import { LocaleProvider } from "../i18n/LocaleProvider";
 
 const tauriMocks = vi.hoisted(() => ({
   getCodexAccountsState: vi.fn(),
+  getCachedProviders: vi.fn(),
   popupRuntimeTrace: vi.fn(),
   codexAccountSwitch: vi.fn(),
   refreshProviders: vi.fn(),
@@ -68,6 +70,42 @@ function snapshot(
   };
 }
 
+function providerSnapshot(
+  primaryRemaining: number,
+  weeklyRemaining: number,
+): ProviderUsageSnapshot {
+  const window = (remainingPercent: number, windowMinutes: number) => ({
+    usedPercent: 100 - remainingPercent,
+    remainingPercent,
+    windowMinutes,
+    resetsAt: "2026-09-15T03:00:00Z",
+    resetDescription: null,
+    isExhausted: remainingPercent <= 0,
+    reservePercent: null,
+    reserveDescription: null,
+  });
+  const primary = window(primaryRemaining, 5 * 60);
+  return {
+    providerId: "codex",
+    displayName: "Codex",
+    primary,
+    selectedMetric: primary,
+    secondary: window(weeklyRemaining, 7 * 24 * 60),
+    modelSpecific: null,
+    tertiary: null,
+    extraRateWindows: [],
+    cost: null,
+    planName: "pro",
+    accountEmail: "account-b@example.com",
+    sourceLabel: "Codex",
+    updatedAt: "2026-09-09T02:00:00Z",
+    error: null,
+    pace: null,
+    accountOrganization: null,
+    trayStatusLabel: null,
+  };
+}
+
 const state: CodexAccountsStateBridge = {
   accounts: [
     account("a"),
@@ -91,6 +129,7 @@ function renderPopup() {
 describe("CodexAccountsPopup", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    tauriMocks.getCachedProviders.mockResolvedValue([]);
     tauriMocks.codexAccountSwitch.mockResolvedValue({});
     tauriMocks.refreshProviders.mockResolvedValue(undefined);
     tauriMocks.popupRuntimeTrace.mockResolvedValue("");
@@ -177,6 +216,29 @@ describe("CodexAccountsPopup", () => {
     expect(rows[0].textContent).not.toContain("W 67%");
   });
 
+  it("uses the live provider snapshot for the active account row", async () => {
+    tauriMocks.getCodexAccountsState.mockResolvedValue({
+      accounts: [account("a"), account("b", { source: "ambient" })],
+      activeAccountId: "b",
+      snapshots: { a: snapshot(10, 20), b: snapshot(20, 30) },
+    });
+    tauriMocks.getCachedProviders.mockResolvedValue([
+      providerSnapshot(85, 72),
+    ]);
+    const { container } = render(
+      <LocaleProvider>
+        <CodexAccountsPopup hideEmail={false} />
+      </LocaleProvider>,
+    );
+
+    await screen.findByText("account-b");
+    const rows = container.querySelectorAll(".floatbar__account-row");
+    expect(rows[1].textContent).toContain("5h 85%");
+    expect(rows[1].textContent).toContain("W 72%");
+    expect(rows[0].textContent).toContain("5h 90%");
+    expect(rows[0].textContent).toContain("W 80%");
+  });
+
   it("listens on the popup webview window target and reloads after an account update", async () => {
     renderPopup();
     await screen.findByText("account-a");
@@ -209,6 +271,6 @@ describe("CodexAccountsPopup", () => {
       expect(tauriMocks.codexAccountSwitch).toHaveBeenCalledTimes(1);
     });
     expect(tauriMocks.codexAccountSwitch).toHaveBeenCalledWith("b");
-    expect(tauriMocks.refreshProviders).toHaveBeenCalledTimes(1);
+    expect(tauriMocks.refreshProviders).not.toHaveBeenCalled();
   });
 });

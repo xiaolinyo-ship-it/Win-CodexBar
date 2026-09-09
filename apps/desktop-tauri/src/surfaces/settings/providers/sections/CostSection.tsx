@@ -13,14 +13,26 @@ interface Props {
 export function CostSection({ cost, t }: Props) {
   if (!cost) return null;
 
-  const rows: { label: string; value: string | null }[] = [
-    { label: t("DetailCostUsed"), value: cost.formattedUsed },
-    { label: t("DetailCostLimit"), value: cost.formattedLimit },
-    {
-      label: t("DetailCostResets"),
-      value: cost.resetsAt ?? null,
-    },
-  ];
+  const balanceOnly = cost.balance != null && cost.limit == null;
+  const rows: { label: string; value: string | null }[] = balanceOnly
+    ? [
+        {
+          label: t("DetailCostBalance"),
+          value: cost.formattedBalance ?? null,
+        },
+      ]
+    : [
+        { label: t("DetailCostUsed"), value: cost.formattedUsed },
+        { label: t("DetailCostLimit"), value: cost.formattedLimit },
+        {
+          label: t("DetailCostBalance"),
+          value: cost.formattedBalance ?? null,
+        },
+        {
+          label: t("DetailCostResets"),
+          value: cost.resetsAt ?? null,
+        },
+      ];
   const visible = rows.filter(
     (r): r is { label: string; value: string } =>
       !!r.value && r.value.length > 0,

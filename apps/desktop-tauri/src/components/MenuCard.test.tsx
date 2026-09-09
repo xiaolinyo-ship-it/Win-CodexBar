@@ -84,6 +84,7 @@ function renderCard(
     showAsUsed?: boolean;
     showResetWhenExhausted?: boolean;
     showPace?: boolean;
+    costSummaryDisplayStyle?: "compact" | "detailed" | "hidden";
     onLayoutChange?: () => void;
   } = {},
 ) {
@@ -97,6 +98,7 @@ function renderCard(
           showAsUsed: opts.showAsUsed,
           showResetWhenExhausted: opts.showResetWhenExhausted,
           showPace: opts.showPace,
+          costSummaryDisplayStyle: opts.costSummaryDisplayStyle,
         }}
         onLayoutChange={opts.onLayoutChange}
       />
@@ -601,6 +603,34 @@ describe("MenuCard", () => {
     expect(await screen.findByText("Extra usage")).toBeInTheDocument();
     expect(screen.getByText("$25.50")).toBeInTheDocument();
     expect(screen.queryByText(/Used:/)).not.toBeInTheDocument();
+  });
+
+  it("keeps an account wallet visible when ordinary cost summaries are hidden", async () => {
+    tauriMocks.getLocaleStrings.mockResolvedValue(
+      buildBundle({
+        DetailCostTitle: "Cost",
+      }),
+    );
+    const snapshot = provider(null, 20);
+    snapshot.providerId = "minimax";
+    snapshot.displayName = "MiniMax";
+    snapshot.cost = {
+      used: 0,
+      limit: null,
+      remaining: null,
+      currencyCode: "CNY",
+      period: "Account wallet",
+      resetsAt: null,
+      formattedUsed: "¥0.00",
+      formattedLimit: null,
+      balance: 6.17,
+      formattedBalance: "¥6.17",
+    };
+
+    renderCard(snapshot, { costSummaryDisplayStyle: "hidden" });
+
+    expect(await screen.findByText("Account wallet")).toBeInTheDocument();
+    expect(screen.getByText("¥6.17")).toBeInTheDocument();
   });
 
   it("localizes the relative updated-at time in Japanese without duplicated prefix", async () => {

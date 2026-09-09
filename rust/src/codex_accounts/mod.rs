@@ -18,6 +18,7 @@ pub mod file_locations;
 pub mod login_runner;
 pub mod models;
 pub mod stores;
+pub mod switch_runtime;
 
 pub use account_manager::{CodexAccountManager, CodexAccountManagerError, CodexSwitchResult};
 pub use api::{AuthBackedIdentity, AuthCredentials, CodexAccountApi, CodexApiError, load_identity};
@@ -31,3 +32,4 @@ pub use models::{
     RemovedAccountIdentity, UsageWindowSnapshot, utc_now,
 };
 pub use stores::{AccountStore, SnapshotStore};
+pub use switch_runtime::CodexAccountRuntime;

@@ -3,7 +3,7 @@ use serde::Serialize;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use crate::commands::ProviderUsageSnapshot;
+use crate::commands::{GeminiAccountStatus, ProviderUsageSnapshot};
 use crate::proof_harness::ProofConfig;
 use crate::surface::{SurfaceMode, SurfaceStateMachine, SurfaceTransition};
 use crate::surface_target::SurfaceTarget;
@@ -120,6 +120,7 @@ pub struct AppState {
     pub current_target: SurfaceTarget,
     pub tray_anchor: Option<TrayAnchor>,
     pub provider_cache: Vec<ProviderUsageSnapshot>,
+    pub gemini_account_cache: Vec<GeminiAccountStatus>,
     pub transient_provider_failure_counts: HashMap<ProviderId, u8>,
     pub provider_cache_updated_at: Option<std::time::Instant>,
     pub provider_refresh_started_at: Option<std::time::Instant>,
@@ -183,6 +184,7 @@ impl AppState {
             current_target: SurfaceTarget::Summary,
             tray_anchor: None,
             provider_cache: Vec::new(),
+            gemini_account_cache: Vec::new(),
             transient_provider_failure_counts: HashMap::new(),
             provider_cache_updated_at: None,
             provider_refresh_started_at: None,

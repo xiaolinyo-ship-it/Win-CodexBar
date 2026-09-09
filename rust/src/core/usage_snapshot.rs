@@ -348,6 +348,7 @@ fn format_currency(value: f64, currency_code: &str) -> String {
         "USD" => format!("${:.2}", value),
         "EUR" => format!("€{:.2}", value),
         "GBP" => format!("£{:.2}", value),
+        "CNY" | "RMB" => format!("¥{:.2}", value),
         _ => format!("{:.2} {}", value, currency_code),
     }
 }

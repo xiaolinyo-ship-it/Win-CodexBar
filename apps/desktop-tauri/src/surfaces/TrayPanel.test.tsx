@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const tauriMocks = vi.hoisted(() => ({
   getCachedProviders: vi.fn(),
+  getGeminiAccountStatuses: vi.fn().mockResolvedValue([]),
   refreshProviders: vi.fn(),
   refreshProvidersIfStale: vi.fn(),
   getSettingsSnapshot: vi.fn(),
@@ -206,6 +207,7 @@ function emitEvent(event: string, payload: unknown) {
 describe("TrayPanel provider grid", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    tauriMocks.getGeminiAccountStatuses.mockResolvedValue([]);
     eventMocks.listeners.clear();
     tauriMocks.getDeepSeekPricingStatus.mockResolvedValue(null);
     tauriMocks.getUsageSpendSummary.mockResolvedValue({ rows: [], models: [] });
@@ -269,6 +271,42 @@ describe("TrayPanel provider grid", () => {
   });
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("renders Gemini A and Gemini B separately in the all-providers view", async () => {
+    tauriMocks.getGeminiAccountStatuses.mockResolvedValue([
+      {
+        account: "gemini-a",
+        displayName: "Gemini 3.5 Flash｜A",
+        available: true,
+        model: "gemini-3.5-flash",
+        route: "direct",
+        responseLatencyMs: null,
+        billingSource: "google-ai-studio-prepayment",
+        remainingCredit: "UNAVAILABLE",
+        lastCheckedAt: "2026-09-05T16:04:27Z",
+        error: null,
+      },
+      {
+        account: "gemini-b",
+        displayName: "Gemini 3.5 Flash｜B",
+        available: true,
+        model: "gemini-3.5-flash",
+        route: "localhost router",
+        responseLatencyMs: 6835,
+        billingSource: "google-ai-studio-prepayment",
+        remainingCredit: "UNAVAILABLE",
+        lastCheckedAt: "2026-09-05T16:04:27Z",
+        error: null,
+      },
+    ]);
+
+    renderTrayPanel([provider("deepseek", "DeepSeek", 0)]);
+
+    expect(await screen.findByText("Gemini A")).toBeInTheDocument();
+    expect(screen.getByText("Gemini B")).toBeInTheDocument();
+    expect(screen.getAllByText("暂不可读取")).toHaveLength(3);
+    expect(screen.queryByText("$10")).not.toBeInTheDocument();
   });
 
   it("reveals regardless of the shared surface-mode snapshot (TrayPanel now runs in its own dedicated window)", async () => {

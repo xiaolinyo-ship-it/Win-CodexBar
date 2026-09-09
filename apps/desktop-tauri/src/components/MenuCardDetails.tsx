@@ -453,7 +453,10 @@ export function describeCard(
   const localUsage = provider.error ? null : chartData?.localUsage ?? null;
   const wayfinderUsage = isWayfinder ? provider.wayfinderUsage : null;
   const hasMetrics = visibleMetrics.length > 0;
-  const hasCost = !!provider.cost && costSummaryDisplayStyle !== "hidden";
+  const balanceOnlyCost = provider.cost?.balance != null && provider.cost.limit == null;
+  const hasCost =
+    !!provider.cost &&
+    (costSummaryDisplayStyle !== "hidden" || balanceOnlyCost);
   const hasPace = showPace && !!provider.pace;
   const hasDetails =
     !provider.error &&
@@ -490,6 +493,7 @@ export default function MenuCardDetails({
   );
   const localCostHistory = chartData?.costHistory ?? [];
   const costStyle = display.costSummaryDisplayStyle ?? "detailed";
+  const balanceOnlyCost = provider.cost?.balance != null && provider.cost.limit == null;
 
   const {
     hasMetrics,
@@ -538,9 +542,9 @@ export default function MenuCardDetails({
         />
       )}
 
-      {hasMetrics && hasCost && costStyle !== "hidden" && <div className="menu-card__divider" />}
+      {hasMetrics && hasCost && (costStyle !== "hidden" || balanceOnlyCost) && <div className="menu-card__divider" />}
 
-      {provider.cost && costStyle !== "hidden" && (
+      {provider.cost && (costStyle !== "hidden" || balanceOnlyCost) && (
         <section className="menu-card__group menu-card__cost">
           <div className="menu-card__group-title">
             {provider.cost.balance != null && provider.cost.limit == null

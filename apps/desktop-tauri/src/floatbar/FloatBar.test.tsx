@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const tauriMocks = vi.hoisted(() => ({
   getCachedProviders: vi.fn(),
+  getGeminiAccountStatuses: vi.fn().mockResolvedValue([]),
   getProviderChartData: vi.fn(),
   getProviderLocalUsageSummary: vi.fn(),
   listAgentSessions: vi.fn(),
@@ -264,7 +265,7 @@ describe("FloatBar", () => {
     );
   });
 
-  it("renders a pill per enabled provider, sorted by usage descending", async () => {
+  it("keeps the main bar fixed to Codex when other providers are enabled", async () => {
     tauriMocks.getCachedProviders.mockResolvedValue([
       snapshot("claude", "Claude", 20),
       snapshot("codex", "Codex", 75),
@@ -276,15 +277,12 @@ describe("FloatBar", () => {
     const { container } = renderFloatBar(bootstrap());
     await waitFor(() => {
       const pills = container.querySelectorAll(".floatbar__pill");
-      expect(pills.length).toBe(2);
+      expect(pills.length).toBe(1);
     });
 
-    const labels = Array.from(container.querySelectorAll(".floatbar__pill")).map(
-      (el) => el.getAttribute("aria-label") ?? "",
-    );
-    // Highest used (codex, 75%) shows first; display follows showAsUsed.
-    expect(labels[0]).toMatch(/Codex: 75% used/);
-    expect(labels[1]).toMatch(/Claude: 20% used/);
+    expect(container.querySelector(".floatbar__pill")?.getAttribute("aria-label"))
+      .toMatch(/Codex: 75% used/);
+    expect(container.querySelector(".floatbar__provider-switcher")).toBeNull();
   });
 
   it("keeps the Codex bar aligned to 5h, weekly, weekly reset date, and task status", async () => {
@@ -316,10 +314,13 @@ describe("FloatBar", () => {
       expect(pill?.textContent).not.toContain("D");
       expect(pill?.textContent).not.toContain("resets in");
       expect(pill?.textContent).not.toContain("Codex");
+      expect(pill?.textContent).toContain("|");
+      expect(pill?.textContent?.match(/\|/g)?.length).toBe(3);
+      expect(pill?.querySelector(".floatbar__provider-icon")).toBeNull();
     });
   });
 
-  it("uses the active account snapshot for the Codex values shown in the main bar", async () => {
+  it("uses the live provider snapshot for the Codex values shown in the main bar", async () => {
     tauriMocks.getCachedProviders.mockResolvedValue([
       snapshot("codex", "Codex", 36, {
         secondary: { used: 21, resetsAt: "2026-09-06T00:00:00Z" },
@@ -358,14 +359,38 @@ describe("FloatBar", () => {
 
     await waitFor(() => {
       const text = container.querySelector(".floatbar__pill")?.textContent ?? "";
-      expect(text).toContain("5h60%");
-      expect(text).toContain("W78%");
-      expect(text).not.toContain("5h64%");
-      expect(text).not.toContain("W79%");
+      expect(text).toContain("5h64%");
+      expect(text).toContain("W79%");
+      expect(text).not.toContain("5h60%");
+      expect(text).not.toContain("W78%");
     });
   });
 
-  it("shows a green network dot when any Codex account has a displayed 100 percent value", async () => {
+  it("uses the active account snapshot when the provider lane reports an error", async () => {
+    tauriMocks.getCachedProviders.mockResolvedValue([
+      snapshot("codex", "Codex", 0, { error: "Authentication required" }),
+    ]);
+    tauriMocks.getCodexAccountsState.mockResolvedValue({
+      accounts: [],
+      activeAccountId: "active-account",
+      snapshots: {
+        "active-account": accountUsageSnapshot(64, 78),
+      },
+    });
+    tauriMocks.getSettingsSnapshot.mockResolvedValue(settings());
+
+    const { container } = renderFloatBar(bootstrap());
+
+    await waitFor(() => {
+      const text = container.querySelector(".floatbar__pill")?.textContent ?? "";
+      expect(text).toContain("5h64%");
+      expect(text).toContain("W78%");
+      expect(text).not.toContain("5h—");
+      expect(text).not.toContain("W—");
+    });
+  });
+
+  it("shows a green network dot only when any Codex account has 100 percent weekly remaining", async () => {
     tauriMocks.getCachedProviders.mockResolvedValue([
       snapshot("codex", "Codex", 50, { fetchDurationMs: 8_000 }),
     ]);
@@ -373,7 +398,7 @@ describe("FloatBar", () => {
       accounts: [],
       activeAccountId: null,
       snapshots: {
-        "inactive-full-account": accountUsageSnapshot(100),
+        "inactive-full-account": accountUsageSnapshot(100, 100),
       },
     });
 
@@ -383,6 +408,29 @@ describe("FloatBar", () => {
       expect(
         container.querySelector<HTMLElement>(".floatbar__network-dot")?.dataset.networkState,
       ).toBe("full");
+      expect(container.querySelector(".floatbar__pill--network-full")).not.toBeNull();
+    });
+  });
+
+  it("does not turn green when only the 5h window is at 100 percent", async () => {
+    tauriMocks.getCachedProviders.mockResolvedValue([
+      snapshot("codex", "Codex", 50),
+    ]);
+    tauriMocks.getCodexAccountsState.mockResolvedValue({
+      accounts: [],
+      activeAccountId: null,
+      snapshots: {
+        "inactive-session-full": accountUsageSnapshot(100, 99),
+      },
+    });
+
+    const { container } = renderFloatBar(bootstrap());
+
+    await waitFor(() => {
+      expect(
+        container.querySelector<HTMLElement>(".floatbar__network-dot")?.dataset.networkState,
+      ).toBe("clear");
+      expect(container.querySelector(".floatbar__pill--network-clear")).not.toBeNull();
     });
   });
 
@@ -436,18 +484,18 @@ describe("FloatBar", () => {
 
   it("uses the selected session window when a weekly window is available", async () => {
     tauriMocks.getCachedProviders.mockResolvedValue([
-      snapshot("claude", "Claude", 20, { secondary: { used: 90 } }),
+      snapshot("codex", "Codex", 20, { secondary: { used: 90 } }),
     ]);
     tauriMocks.getSettingsSnapshot.mockResolvedValue(
-      settings({ providerMetrics: { claude: "session" } }),
+      settings({ providerMetrics: { codex: "session" } }),
     );
 
     const { container } = renderFloatBar(
-      bootstrap({ providerMetrics: { claude: "session" } }),
+      bootstrap({ providerMetrics: { codex: "session" } }),
     );
     await waitFor(() => {
       expect(container.querySelector(".floatbar__pill")?.getAttribute("aria-label")).toContain(
-        "Claude: 20% used",
+        "Codex: 20% used",
       );
     });
   });
@@ -476,7 +524,7 @@ describe("FloatBar", () => {
 
   it("uses a real secondary window when the primary window is informational", async () => {
     tauriMocks.getCachedProviders.mockResolvedValue([
-      snapshot("claude", "Claude", 10, {
+      snapshot("codex", "Codex", 10, {
         informational: true,
         secondary: {
           used: 80,
@@ -492,29 +540,28 @@ describe("FloatBar", () => {
     const { container } = renderFloatBar(bootstrap({ floatBarShowResetInline: true }));
     await waitFor(() => {
       const pill = container.querySelector(".floatbar__pill");
-      expect(pill?.getAttribute("aria-label")).toContain("Claude: 80% used\nResets in 2 hours");
+      expect(pill?.getAttribute("aria-label")).toContain("Codex: 80% used\nResets in 2 hours");
       expect(pill?.classList.contains("floatbar__pill--warn")).toBe(true);
-      expect(container.querySelector(".floatbar__reset")?.textContent).toContain("2 hours");
     });
   });
 
   it("keeps an informational primary window when no secondary window is available", async () => {
     tauriMocks.getCachedProviders.mockResolvedValue([
-      snapshot("claude", "Claude", 10, { informational: true }),
+      snapshot("codex", "Codex", 10, { informational: true }),
     ]);
     tauriMocks.getSettingsSnapshot.mockResolvedValue(settings());
 
     const { container } = renderFloatBar(bootstrap());
     await waitFor(() => {
       expect(container.querySelector(".floatbar__pill")?.getAttribute("aria-label")).toContain(
-        "Claude: 10% used",
+        "Codex: 10% used",
       );
     });
   });
 
   it("keeps an informational primary window when the secondary window is informational", async () => {
     tauriMocks.getCachedProviders.mockResolvedValue([
-      snapshot("claude", "Claude", 10, {
+      snapshot("codex", "Codex", 10, {
         informational: true,
         secondary: { used: 90, informational: true },
       }),
@@ -524,12 +571,12 @@ describe("FloatBar", () => {
     const { container } = renderFloatBar(bootstrap());
     await waitFor(() => {
       expect(container.querySelector(".floatbar__pill")?.getAttribute("aria-label")).toContain(
-        "Claude: 10% used",
+        "Codex: 10% used",
       );
     });
   });
 
-  it("sorts providers by their selected rate window", async () => {
+  it("does not expose non-Codex providers through the main bar", async () => {
     tauriMocks.getCachedProviders.mockResolvedValue([
       snapshot("claude", "Claude", 90, {
         secondary: { used: 20 },
@@ -545,11 +592,10 @@ describe("FloatBar", () => {
       bootstrap({ providerMetrics: { claude: "weekly" } }),
     );
     await waitFor(() => {
-      const labels = Array.from(container.querySelectorAll(".floatbar__pill")).map(
-        (pill) => pill.getAttribute("aria-label"),
-      );
-      expect(labels).toEqual(["Codex: 50% used", "Claude: 20% used"]);
+      expect(container.querySelector(".floatbar__pill")?.getAttribute("aria-label"))
+        .toBe("Codex: 50% used");
     });
+    expect(container.textContent).not.toContain("Claude");
   });
 
   it("loads local cost summaries without using the foreground chart endpoint", async () => {
@@ -591,7 +637,7 @@ describe("FloatBar", () => {
 
   it("can show remaining percentages when configured", async () => {
     tauriMocks.getCachedProviders.mockResolvedValue([
-      snapshot("claude", "Claude", 20),
+      snapshot("codex", "Codex", 20),
     ]);
     tauriMocks.getSettingsSnapshot.mockResolvedValue(settings({ showAsUsed: false }));
 
@@ -601,15 +647,15 @@ describe("FloatBar", () => {
       const label = container
         .querySelector(".floatbar__pill")
         ?.getAttribute("aria-label");
-      expect(label).toContain("Claude: 80% remaining");
+      expect(label).toContain("Codex: 80% remaining");
     });
   });
 
   it("applies warning tone when remaining drops below the high threshold", async () => {
     // highUsageThreshold = 70 → high-remaining cutoff = 30%.
-    // claude at 80% used → 20% remaining → critical (also below crit cutoff 10).
+    // codex at 80% used → 20% remaining → critical (also below crit cutoff 10).
     // Use 75% used → 25% remaining → warn (between 10 and 30).
-    tauriMocks.getCachedProviders.mockResolvedValue([snapshot("claude", "Claude", 75)]);
+    tauriMocks.getCachedProviders.mockResolvedValue([snapshot("codex", "Codex", 75)]);
     tauriMocks.getSettingsSnapshot.mockResolvedValue(settings());
 
     const { container } = renderFloatBar(bootstrap());
@@ -620,7 +666,7 @@ describe("FloatBar", () => {
 
   it("applies critical tone when the provider is exhausted", async () => {
     tauriMocks.getCachedProviders.mockResolvedValue([
-      snapshot("claude", "Claude", 100, { exhausted: true }),
+      snapshot("codex", "Codex", 100, { exhausted: true }),
     ]);
     tauriMocks.getSettingsSnapshot.mockResolvedValue(settings());
 
@@ -749,7 +795,7 @@ describe("FloatBar", () => {
   it("uses the localized reset formatter in pill accessibility labels", async () => {
     const resetsAt = new Date(Date.now() + 3 * 60 * 60_000 + 42 * 60_000).toISOString();
     tauriMocks.getCachedProviders.mockResolvedValue([
-      snapshot("claude", "Claude", 20, { resetsAt }),
+      snapshot("codex", "Codex", 20, { resetsAt }),
     ]);
     tauriMocks.getSettingsSnapshot.mockResolvedValue(settings());
 
@@ -759,16 +805,19 @@ describe("FloatBar", () => {
       const label = container
         .querySelector(".floatbar__pill")
         ?.getAttribute("aria-label");
-      expect(label).toContain("Claude: 20% used");
+      expect(label).toContain("Codex: 20% used");
       expect(label).toMatch(/Resets in 3h 4[12]m/);
       expect(label).not.toContain("Resets in due now");
     });
   });
 
-  it("can render a next reset icon and time in provider pills", async () => {
+  it("keeps the Codex-specific weekly reset display without a generic reset icon", async () => {
     const resetsAt = new Date(Date.now() + 2 * 60 * 60_000 + 5 * 60_000).toISOString();
     tauriMocks.getCachedProviders.mockResolvedValue([
-      snapshot("claude", "Claude", 20, { resetsAt }),
+      snapshot("codex", "Codex", 20, {
+        resetsAt,
+        secondary: { used: 30, resetsAt },
+      }),
     ]);
     tauriMocks.getSettingsSnapshot.mockResolvedValue(
       settings({ floatBarShowResetInline: true }),
@@ -781,9 +830,8 @@ describe("FloatBar", () => {
     await waitFor(() => {
       const reset = container.querySelector(".floatbar__reset");
       expect(reset).not.toBeNull();
-      expect(reset?.getAttribute("aria-label")).toMatch(/Resets in 2h [45]m/);
-      expect(reset?.textContent).toMatch(/2h [45]m/);
-      expect(reset?.textContent).not.toContain("Resets in");
+      expect(reset?.textContent).toMatch(/\d{2}\.\d{2}/);
+      expect(container.querySelector(".floatbar__reset-icon-svg")).toBeNull();
     });
   });
 
@@ -797,10 +845,11 @@ describe("FloatBar", () => {
         renderFloatBar(bootstrap({ refreshIntervalSecs: 60 }));
       });
 
-      // Initial tick fires synchronously on mount; useProviders is passive here
-      // so the floatbar does not double-request stale refreshes at startup.
+      // The floatbar forces one provider refresh on mount; its periodic tick
+      // remains stale-aware and is still checked independently.
       await vi.waitFor(() => {
         expect(tauriMocks.refreshProvidersIfStale).toHaveBeenCalledTimes(1);
+        expect(tauriMocks.refreshProviders).toHaveBeenCalledTimes(1);
       });
       const initialCalls = tauriMocks.refreshProvidersIfStale.mock.calls.length;
 

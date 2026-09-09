@@ -179,6 +179,7 @@ impl MiniMaxLocalStorageImporter {
         let patterns = [
             "minimax_user",
             "minimax_session",
+            "platform.minimax.cn",
             "platform.minimaxi.com",
             "mm_token",
             "mm_user_info",

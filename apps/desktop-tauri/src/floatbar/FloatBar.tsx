@@ -21,12 +21,12 @@ import {
 } from "../lib/tauri";
 import { ProviderIcon } from "../components/providers/ProviderIcon";
 import { getProviderIcon } from "../components/providers/providerIcons";
+import { codexProviderFromAccountSnapshot } from "../components/codexAccountSnapshotSync";
 import type {
   BootstrapState,
   AgentSessionDiscoveryResult,
   ProviderLocalUsageSummary,
   ProviderUsageSnapshot,
-  CodexAccountUsageSnapshot,
   CodexAccountsStateBridge,
   SettingsSnapshot,
 } from "../types/bridge";
@@ -93,12 +93,12 @@ function codexNetworkIndicatorState(
   provider: ProviderUsageSnapshot | undefined,
   snapshots: CodexAccountsStateBridge["snapshots"],
 ): CodexNetworkIndicatorState {
-  const anyAccountAtHundred = Object.values(snapshots).some((snapshot) =>
-    [snapshot.primaryWindow, snapshot.secondaryWindow].some(
-      (window) => window !== null && Math.round(window.remainingPercent) === 100,
-    ),
+  const anyAccountWeeklyAtHundred = Object.values(snapshots).some(
+    (snapshot) =>
+      snapshot.secondaryWindow !== null &&
+      Math.round(snapshot.secondaryWindow.remainingPercent) === 100,
   );
-  if (anyAccountAtHundred) return "full";
+  if (anyAccountWeeklyAtHundred) return "full";
   if (
     provider &&
     (provider.error !== null ||
@@ -245,7 +245,6 @@ function CostPill({
  */
 function ProviderPill({
   provider,
-  codexAccountSnapshot,
   codexTaskState,
   highRemaining,
   critRemaining,
@@ -255,9 +254,9 @@ function ProviderPill({
   resetRelative,
   usedSuffix,
   remainingSuffix,
+  networkState,
 }: {
   provider: ProviderUsageSnapshot;
-  codexAccountSnapshot: CodexAccountUsageSnapshot | null;
   codexTaskState: CodexTaskState | null;
   highRemaining: number;
   critRemaining: number;
@@ -267,6 +266,7 @@ function ProviderPill({
   resetRelative: boolean;
   usedSuffix: string;
   remainingSuffix: string;
+  networkState: CodexNetworkIndicatorState;
 }) {
   const rateWindow = provider.selectedMetric;
   const codexDetailed = provider.providerId === "codex";
@@ -293,26 +293,20 @@ function ProviderPill({
   );
   const resetSuffix = resetText ? `\n${resetText}` : "";
   const inlineReset = resetText ? inlineResetTime(resetText) : null;
-  const iconSize = Math.round(11 * scale);
   const resetIconSize = Math.round(10 * scale);
 
-  const codexPrimary = codexAccountSnapshot?.primaryWindow ?? null;
-  const codexWeekly = codexAccountSnapshot?.secondaryWindow ?? null;
-  const codexPrimaryPercent = codexPrimary
-    ? `${Math.round(codexPrimary.remainingPercent)}%`
-    : provider.error
-      ? "—"
-      : `${Math.round(provider.primary.remainingPercent)}%`;
-  const codexWeeklyPercent = codexWeekly
-    ? `${Math.round(codexWeekly.remainingPercent)}%`
-    : provider.error || !provider.secondary
-      ? "—"
-      : `${Math.round(provider.secondary.remainingPercent)}%`;
-  const codexWeeklyReset = codexWeekly
-    ? compactResetDate(codexWeekly.resetAt)
-    : provider.error || !provider.secondary
-      ? "—"
-      : compactResetDate(provider.secondary.resetsAt);
+  // The taskbar must use the same live provider snapshot as the main Codex
+  // surface. Account snapshots are a separate cached multi-account view and
+  // can lag behind a successful provider refresh.
+  const codexPrimaryPercent = provider.error
+    ? "—"
+    : `${Math.round(provider.primary.remainingPercent)}%`;
+  const codexWeeklyPercent = provider.error || !provider.secondary
+    ? "—"
+    : `${Math.round(provider.secondary.remainingPercent)}%`;
+  const codexWeeklyReset = provider.error || !provider.secondary
+    ? "—"
+    : compactResetDate(provider.secondary.resetsAt);
   const codexTaskStatus = codexTaskState === "active"
     ? "思考中"
     : codexTaskState === "idle"
@@ -321,14 +315,19 @@ function ProviderPill({
 
   return (
     <div
-      className={`floatbar__pill floatbar__pill--${tone}`}
+      className={`floatbar__pill floatbar__pill--${tone} floatbar__pill--network-${networkState}`}
       aria-label={`${provider.displayName}: ${label} ${displaySuffix}${resetSuffix}`}
       data-tauri-drag-region
-      style={{ "--brand": brand } as CSSProperties}
+      style={{
+        "--brand": brand,
+        borderColor: "var(--floatbar-network-color)",
+      } as CSSProperties}
     >
-      <span className="floatbar__provider-icon" data-tauri-drag-region>
-        <ProviderIcon providerId={provider.providerId} size={iconSize} />
-      </span>
+      {!codexDetailed && (
+        <span className="floatbar__provider-icon" data-tauri-drag-region>
+          <ProviderIcon providerId={provider.providerId} size={Math.round(11 * scale)} />
+        </span>
+      )}
       <span className="floatbar__text" data-tauri-drag-region>
         {codexDetailed ? (
           <>
@@ -336,10 +335,12 @@ function ProviderPill({
               <span className="floatbar__metric-label" data-tauri-drag-region>5h</span>
               <span className="floatbar__pct" data-tauri-drag-region>{codexPrimaryPercent}</span>
             </span>
+            <span className="floatbar__separator" aria-hidden="true">|</span>
             <span className="floatbar__metric" data-tauri-drag-region>
               <span className="floatbar__metric-label" data-tauri-drag-region>W</span>
               <span className="floatbar__pct" data-tauri-drag-region>{codexWeeklyPercent}</span>
             </span>
+            <span className="floatbar__separator" aria-hidden="true">|</span>
             <span
               className="floatbar__reset"
               aria-label={provider.secondary?.resetDescription ?? codexWeeklyReset}
@@ -349,6 +350,7 @@ function ProviderPill({
                 {codexWeeklyReset}
               </span>
             </span>
+            <span className="floatbar__separator" aria-hidden="true">|</span>
             <span className="floatbar__status" data-tauri-drag-region>
               {codexTaskStatus}
             </span>
@@ -385,7 +387,11 @@ function ProviderPill({
 export default function FloatBar({ state }: { state: BootstrapState }) {
   const { t } = useLocale();
   const { providers } = useProviders({
-    refreshOnMount: false,
+    // The detached floatbar is the always-visible surface. Force one refresh
+    // on startup so a cached auth error cannot hide the active provider after
+    // an account switch or an app restart.
+    refreshOnMount: true,
+    forceRefreshOnMount: true,
   });
   const [codexAccountState, setCodexAccountState] =
     useState<CodexAccountsStateBridge | null>(null);
@@ -468,9 +474,30 @@ export default function FloatBar({ state }: { state: BootstrapState }) {
   const scale = Math.max(0.75, Math.min(2, settings.floatBarScale / 100));
   const showResetInline = settings.floatBarShowResetInline;
   const showCost = settings.floatBarShowCost;
+  const rawCodexProvider = providers.find(
+    (provider) => provider.providerId === "codex",
+  );
+  const displayProviders = useMemo(() => {
+    const activeAccountId =
+      codexAccountState?.activeAccountId ??
+      codexAccountState?.accounts.find((account) => account.source === "ambient")?.id ??
+      null;
+    const accountSnapshot = activeAccountId
+      ? codexAccountState?.snapshots[activeAccountId]
+      : undefined;
+    if (!accountSnapshot || !rawCodexProvider?.error) return providers;
+    const fallback = codexProviderFromAccountSnapshot(
+      accountSnapshot,
+      rawCodexProvider,
+    );
+    if (!fallback) return providers;
+    return providers.map((provider) =>
+      provider.providerId === "codex" ? fallback : provider,
+    );
+  }, [codexAccountState, providers, rawCodexProvider]);
   const visible = useMemo(() => {
     const enabled = new Set(settings.enabledProviders);
-    let list = providers.filter((p) => enabled.has(p.providerId));
+    let list = displayProviders.filter((p) => enabled.has(p.providerId));
     if (filterIds && filterIds.length > 0) {
       const wanted = new Set(filterIds);
       list = list.filter((p) => wanted.has(p.providerId));
@@ -479,14 +506,18 @@ export default function FloatBar({ state }: { state: BootstrapState }) {
       (a, b) =>
         b.selectedMetric.usedPercent - a.selectedMetric.usedPercent,
     );
-  }, [providers, settings.enabledProviders, filterIds]);
+  }, [displayProviders, settings.enabledProviders, filterIds]);
+  const selectedProvider = visible.find(
+    (provider) => provider.providerId === "codex",
+  ) ?? null;
+  const displayedProviders = useMemo(
+    () => (selectedProvider ? [selectedProvider] : []),
+    [selectedProvider],
+  );
   const codexTaskState = useCodexTaskState(
     visible.some((provider) => provider.providerId === "codex"),
   );
-  const codexProvider = visible.find((provider) => provider.providerId === "codex");
-  const activeCodexSnapshot: CodexAccountUsageSnapshot | null = codexAccountState?.activeAccountId
-    ? codexAccountState.snapshots[codexAccountState.activeAccountId] ?? null
-    : null;
+  const codexProvider = rawCodexProvider ?? visible.find((provider) => provider.providerId === "codex");
   const codexNetworkState = codexNetworkIndicatorState(
     codexProvider,
     codexAccountState?.snapshots ?? {},
@@ -495,13 +526,13 @@ export default function FloatBar({ state }: { state: BootstrapState }) {
   const visibleCostTargets = useMemo<FloatBarCostTarget[]>(
     () =>
       showCost
-        ? visible.map((provider) => ({
+        ? displayedProviders.map((provider) => ({
             key: providerCostKey(provider),
             providerId: provider.providerId,
             displayName: provider.displayName,
           }))
         : [],
-    [showCost, visible],
+    [displayedProviders, showCost],
   );
 
   useEffect(() => {
@@ -585,8 +616,8 @@ export default function FloatBar({ state }: { state: BootstrapState }) {
     resizeToContent();
   }, [
     resizeToContent,
-    visible.length,
-      visibleCostValuesKey,
+    selectedProvider?.updatedAt,
+    visibleCostValuesKey,
     orientation,
     style,
     scale,
@@ -626,7 +657,7 @@ export default function FloatBar({ state }: { state: BootstrapState }) {
       role="button"
       tabIndex={-1}
       aria-label={t("AppName")}
-      className={`floatbar floatbar--${orientation} floatbar--${style}${settings.floatBarDarkText ? " floatbar--light-bg" : ""}`}
+      className={`floatbar floatbar--${orientation} floatbar--${style} floatbar--network-${codexNetworkState}${settings.floatBarDarkText ? " floatbar--light-bg" : ""}`}
       data-tauri-drag-region
       onMouseDown={startDrag}
       style={
@@ -643,28 +674,26 @@ export default function FloatBar({ state }: { state: BootstrapState }) {
           data-tauri-drag-region
           aria-hidden
         />
-        {visible.length === 0 ? (
+        {selectedProvider === null ? (
           <div className="floatbar__empty" data-tauri-drag-region>
             {t("FloatBarNoProviders")}
           </div>
         ) : (
           <>
-            {visible.map((p) => (
-              <ProviderPill
-                key={providerCostKey(p)}
-                provider={p}
-                codexAccountSnapshot={p.providerId === "codex" ? activeCodexSnapshot : null}
-                codexTaskState={codexTaskState}
-                highRemaining={highRemaining}
-                critRemaining={critRemaining}
-                showAsUsed={settings.showAsUsed}
-                scale={scale}
-                showResetInline={showResetInline}
-                resetRelative={settings.resetTimeRelative}
-                usedSuffix={t("PanelUsedSuffix")}
-                remainingSuffix={t("FloatBarRemainingSuffix")}
-              />
-            ))}
+            <ProviderPill
+              key={providerCostKey(selectedProvider)}
+              provider={selectedProvider}
+              codexTaskState={codexTaskState}
+              highRemaining={highRemaining}
+              critRemaining={critRemaining}
+              showAsUsed={settings.showAsUsed}
+              scale={scale}
+              showResetInline={showResetInline}
+              resetRelative={settings.resetTimeRelative}
+              usedSuffix={t("PanelUsedSuffix")}
+              remainingSuffix={t("FloatBarRemainingSuffix")}
+              networkState={codexNetworkState}
+            />
             {visibleCosts.map((summary) => (
               <CostPill
                 key={`cost:${summary.key}`}

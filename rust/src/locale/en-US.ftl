@@ -297,6 +297,7 @@ CodexAccountsHint = Manage multiple Codex accounts. Each account lives in its ow
 CodexAccountsAddButton = Add account
 CodexAccountsSwitchButton = Switch
 CodexAccountsFetchButton = Refresh usage
+CodexAccountsReauthenticateButton = Sign in again
 CodexAccountsRemoveButton = Remove
 CodexAccountsEmpty = No Codex accounts found.
 CodexAccountsSourceAmbient = Ambient

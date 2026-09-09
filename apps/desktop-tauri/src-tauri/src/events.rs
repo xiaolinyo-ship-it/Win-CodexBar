@@ -16,6 +16,8 @@ pub const UPDATE_STATE_CHANGED: &str = "update-state-changed";
 pub const LOCALE_CHANGED: &str = "locale-changed";
 pub const SETTINGS_CHANGED: &str = "settings-changed";
 pub const CODEX_ACCOUNTS_UPDATED: &str = "codex-accounts-updated";
+pub const CODEX_ACCOUNT_SWITCHED: &str = "codex-account-switched";
+pub const GEMINI_ACCOUNT_STATUS_UPDATED: &str = "gemini-account-status-updated";
 pub const LOGIN_PHASE: &str = "login-phase";
 
 // ── Payloads ─────────────────────────────────────────────────────────
@@ -98,6 +100,19 @@ pub fn emit_refresh_complete(app: &AppHandle, provider_count: usize, error_count
 pub fn emit_codex_accounts_updated(app: &AppHandle) -> Result<(), String> {
     app.emit(CODEX_ACCOUNTS_UPDATED, ())
         .map_err(|error| error.to_string())
+}
+
+/// Broadcast that the active Codex identity changed. Unlike the periodic
+/// account-lane update, this event is only emitted after an explicit switch
+/// and is therefore safe for provider surfaces to use as a forced refresh
+/// trigger.
+pub fn emit_codex_account_switched(app: &AppHandle) {
+    let _ = app.emit(CODEX_ACCOUNT_SWITCHED, ());
+}
+
+/// Broadcast that the WorkBuddy-backed Gemini account snapshot was refreshed.
+pub fn emit_gemini_account_status_updated(app: &AppHandle) {
+    let _ = app.emit(GEMINI_ACCOUNT_STATUS_UPDATED, ());
 }
 
 pub fn emit_update_state_changed(app: &AppHandle, payload: &UpdateStatePayload) {

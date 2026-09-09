@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const tauriMocks = vi.hoisted(() => ({
   getCachedProviders: vi.fn(),
+  getGeminiAccountStatuses: vi.fn(),
   refreshProviders: vi.fn(),
   refreshProvidersIfStale: vi.fn(),
 }));
@@ -72,6 +73,7 @@ describe("useProviders", () => {
     vi.clearAllMocks();
     eventMocks.listeners.clear();
     tauriMocks.getCachedProviders.mockResolvedValue([]);
+    tauriMocks.getGeminiAccountStatuses.mockResolvedValue([]);
     tauriMocks.refreshProviders.mockResolvedValue(undefined);
     tauriMocks.refreshProvidersIfStale.mockResolvedValue(undefined);
     eventMocks.listen.mockImplementation(
@@ -138,6 +140,14 @@ describe("useProviders", () => {
       "cached",
       "live",
     ]);
+  });
+
+  it("does not start a duplicate provider refresh after an atomic account switch", async () => {
+    renderHook(() => useProviders({ refreshOnMount: false }));
+
+    await waitFor(() => expect(eventMocks.listeners.has("provider-updated")).toBe(true));
+    expect(eventMocks.listeners.has("codex-account-switched")).toBe(false);
+    expect(tauriMocks.refreshProviders).not.toHaveBeenCalled();
   });
 
   it("reloads cached provider presentation when settings change", async () => {

@@ -1,5 +1,6 @@
 use super::*;
 use chrono::{Local, Utc};
+use codexbar::core::{ProviderError, RateWindow, UsageSnapshot};
 use serde::Serialize;
 use std::sync::Arc;
 
@@ -273,6 +274,10 @@ async fn do_refresh_providers_with_policy(
 
     let handles = spawn_provider_refreshes(app, &inputs, generation);
     await_provider_refreshes(handles).await;
+
+    if let Err(error) = super::refresh_gemini_account_statuses(app, &state, generation) {
+        tracing::warn!("failed to refresh Gemini account status file: {error}");
+    }
 
     let Some(error_count) = finish_provider_refresh(&state, generation)? else {
         // Superseded by a newer generation (or invalidate). Do not clear UI
@@ -625,20 +630,60 @@ async fn fetch_provider_snapshot(
     let metadata = provider.metadata().clone();
     let started = std::time::Instant::now();
 
-    let mut snapshot =
-        match tokio::time::timeout(provider_fetch_timeout(id, &ctx), provider.fetch_usage(&ctx))
-            .await
-        {
-            Ok(Ok(result)) => {
-                ProviderUsageSnapshot::from_fetch_result(id, &metadata, &result, token_account_id)
+    let mut snapshot = match tokio::time::timeout(
+        provider_fetch_timeout(id, &ctx),
+        provider.fetch_usage(&ctx),
+    )
+    .await
+    {
+        Ok(Ok(result)) => {
+            ProviderUsageSnapshot::from_fetch_result(id, &metadata, &result, token_account_id)
+        }
+        Ok(Err(e)) => {
+            if id == ProviderId::Codex && matches!(&e, ProviderError::AuthRequired) {
+                match tokio::time::timeout(
+                    provider_fetch_timeout(id, &ctx),
+                    fetch_active_codex_account_snapshot(),
+                )
+                .await
+                {
+                    Ok(Ok(account_snapshot)) => {
+                        tracing::info!(
+                            "Codex provider auth gate failed; using refreshed active-account snapshot"
+                        );
+                        provider_snapshot_from_account_snapshot(
+                            &metadata,
+                            account_snapshot,
+                            token_account_id,
+                        )
+                    }
+                    Ok(Err(account_error)) => {
+                        tracing::debug!(
+                            "active Codex account fallback failed: {}",
+                            codexbar::logging::safe_error_message(account_error)
+                        );
+                        ProviderUsageSnapshot::from_error(
+                            id,
+                            &metadata,
+                            codexbar::logging::safe_error_message(e),
+                        )
+                    }
+                    Err(_) => ProviderUsageSnapshot::from_error(
+                        id,
+                        &metadata,
+                        codexbar::logging::safe_error_message(e),
+                    ),
+                }
+            } else {
+                ProviderUsageSnapshot::from_error(
+                    id,
+                    &metadata,
+                    codexbar::logging::safe_error_message(e),
+                )
             }
-            Ok(Err(e)) => ProviderUsageSnapshot::from_error(
-                id,
-                &metadata,
-                codexbar::logging::safe_error_message(e),
-            ),
-            Err(_) => ProviderUsageSnapshot::from_error(id, &metadata, "Timeout".to_string()),
-        };
+        }
+        Err(_) => ProviderUsageSnapshot::from_error(id, &metadata, "Timeout".to_string()),
+    };
 
     record_provider_fetch_duration(id, &mut snapshot, started);
     snapshot
@@ -658,6 +703,48 @@ fn record_provider_fetch_duration(
             "slow provider refresh"
         );
     }
+}
+
+async fn fetch_active_codex_account_snapshot()
+-> Result<codexbar::codex_accounts::AccountUsageSnapshot, codexbar::codex_accounts::CodexApiError> {
+    let home = codexbar::codex_accounts::file_locations::ambient_codex_home();
+    codexbar::codex_accounts::CodexAccountApi::new()
+        .fetch_snapshot(&home, None, false)
+        .await
+}
+
+fn provider_snapshot_from_account_snapshot(
+    metadata: &ProviderMetadata,
+    snapshot: codexbar::codex_accounts::AccountUsageSnapshot,
+    token_account_id: Option<uuid::Uuid>,
+) -> ProviderUsageSnapshot {
+    let primary = snapshot
+        .primary_window
+        .as_ref()
+        .map(account_window_to_rate_window)
+        .unwrap_or_else(RateWindow::no_active_session);
+    let mut usage = UsageSnapshot::new(primary);
+    if let Some(window) = snapshot.secondary_window.as_ref() {
+        usage = usage.with_secondary(account_window_to_rate_window(window));
+    }
+    if let Some(email) = snapshot.email {
+        usage = usage.with_email(email);
+    }
+    if let Some(plan) = snapshot.plan {
+        usage = usage.with_login_method(plan);
+    }
+    usage.updated_at = snapshot.updated_at;
+
+    let result = ProviderFetchResult::new(usage, "codex-account-api");
+    ProviderUsageSnapshot::from_fetch_result(ProviderId::Codex, metadata, &result, token_account_id)
+}
+
+fn account_window_to_rate_window(
+    window: &codexbar::codex_accounts::UsageWindowSnapshot,
+) -> RateWindow {
+    let window_minutes = (window.limit_window_seconds > 0)
+        .then_some(((window.limit_window_seconds + 59) / 60) as u32);
+    RateWindow::with_details(window.used_percent, window_minutes, window.reset_at, None)
 }
 
 async fn await_provider_refreshes(handles: Vec<tokio::task::JoinHandle<()>>) {

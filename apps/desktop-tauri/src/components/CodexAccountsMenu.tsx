@@ -2,15 +2,15 @@ import { useCallback, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import type {
   CodexAccount,
-  CodexAccountsStateBridge,
   CodexAccountUsageSnapshot,
 } from "../types/bridge";
 import { useLocale } from "../hooks/useLocale";
 import { maskEmail } from "./MenuCard";
+import { mergeActiveCodexProviderSnapshot } from "./codexAccountSnapshotSync";
 import {
   codexAccountSwitch,
+  getCachedProviders,
   getCodexAccountsState,
-  refreshProviders,
 } from "../lib/tauri";
 
 /**
@@ -19,8 +19,8 @@ import {
  * common single-account menu stays unchanged (single-account fallback).
  *
  * Shows every account (ambient + managed) with a compact usage bar and a
- * Switch action. Switching updates the ambient identity and triggers a
- * provider refresh so the tray icon/menu reflect the now-active account.
+ * Switch action. The backend completes the identity switch and one
+ * authoritative provider refresh before this command returns.
  */
 export default function CodexAccountsMenu({ hideEmail }: { hideEmail: boolean }) {
   const { t } = useLocale();
@@ -28,6 +28,7 @@ export default function CodexAccountsMenu({ hideEmail }: { hideEmail: boolean })
   const [snapshots, setSnapshots] = useState<
     Record<string, CodexAccountUsageSnapshot>
   >({});
+  const [activeAccountId, setActiveAccountId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -35,9 +36,22 @@ export default function CodexAccountsMenu({ hideEmail }: { hideEmail: boolean })
     setBusy(true);
     setError(null);
     try {
-      const next: CodexAccountsStateBridge = await getCodexAccountsState();
+      const [next, cachedProviders] = await Promise.all([
+        getCodexAccountsState(),
+        getCachedProviders().catch(() => []),
+      ]);
+      const resolvedActiveAccountId =
+        next.activeAccountId ??
+        next.accounts.find((account) => account.source === "ambient")?.id ??
+        null;
+      const syncedSnapshots = mergeActiveCodexProviderSnapshot(
+        next.snapshots,
+        resolvedActiveAccountId,
+        cachedProviders,
+      );
       setAccounts(next.accounts);
-      setSnapshots(next.snapshots);
+      setSnapshots(syncedSnapshots);
+      setActiveAccountId(resolvedActiveAccountId);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -54,9 +68,15 @@ export default function CodexAccountsMenu({ hideEmail }: { hideEmail: boolean })
     const unlistenPromise = listen("codex-accounts-updated", () => {
       if (!cancelled) void load();
     });
+    const unlistenProviderPromise = listen("provider-updated", (event) => {
+      const payload = event.payload as { providerId?: unknown } | null;
+      if (payload?.providerId !== "codex" || cancelled) return;
+      void load();
+    });
     return () => {
       cancelled = true;
       void unlistenPromise.then((fn) => fn());
+      void unlistenProviderPromise.then((fn) => fn());
     };
   }, [load]);
 
@@ -66,8 +86,6 @@ export default function CodexAccountsMenu({ hideEmail }: { hideEmail: boolean })
     try {
       await codexAccountSwitch(id);
       await load();
-      // Make the tray icon/menu reflect the newly active ambient identity.
-      void refreshProviders().catch(() => {});
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -109,16 +127,16 @@ export default function CodexAccountsMenu({ hideEmail }: { hideEmail: boolean })
             account.authSubject ??
             shrink(account.id);
           const shown = hideEmail ? maskEmail(label) : label;
-          const isAmbient = account.source === "ambient";
+          const isActive = account.id === activeAccountId;
           return (
             <li key={account.id}>
               <div
-                className={`codex-menu-accounts__row${isAmbient ? " codex-menu-accounts__row--active" : ""}`}
+                className={`codex-menu-accounts__row${isActive ? " codex-menu-accounts__row--active" : ""}`}
               >
                 <div className="codex-menu-accounts__meta">
                   <span className="codex-menu-accounts__email" title={label}>
                     {shown}
-                    {isAmbient && (
+                    {isActive && (
                       <span className="codex-menu-accounts__badge">
                         {t("CodexAccountsSourceAmbient")}
                       </span>
@@ -136,7 +154,7 @@ export default function CodexAccountsMenu({ hideEmail }: { hideEmail: boolean })
                 <button
                   type="button"
                   className="codex-menu-accounts__switch"
-                  disabled={busy || isAmbient}
+                  disabled={busy || isActive}
                   onClick={() => void handleSwitch(account.id)}
                 >
                   {t("CodexAccountsSwitchButton")}

@@ -15,6 +15,7 @@ import MenuSurface, {
 import UpdateBanner from "../components/UpdateBanner";
 import ProviderGrid from "../components/ProviderGrid";
 import { orderProviderSnapshots } from "../lib/providerOrder";
+import GeminiAccountCards from "../components/GeminiAccountCards";
 
 /**
  * Pop-out window — dashboard and provider deep-links both keep the full card
@@ -34,6 +35,7 @@ export default function PopOutPanel({
     refreshingProviderIds,
     refresh,
     hasCachedData,
+    geminiAccounts,
   } = useProviders();
   const { settings } = useSettings(state.settings);
   const { updateState, checkNow, download, apply, dismiss, openRelease } =
@@ -200,7 +202,7 @@ export default function PopOutPanel({
     />
   );
 
-  const surface = sorted.length === 0 ? (
+  const surface = sorted.length === 0 && geminiAccounts.length === 0 ? (
     <MenuSurface
       variant="popout"
       titleBar={<PopOutTitleBar />}
@@ -225,17 +227,17 @@ export default function PopOutPanel({
       banner={banner}
       footerRows={footerRows}
     >
-      <ProviderGrid
-        providers={sorted}
-        selectedProviderId={selectedProviderId}
-        showAsUsed={settings.showAsUsed}
-        showProviderIcons={settings.switcherShowsIcons}
-        expanded={gridExpanded}
-        onExpandedChange={setGridExpanded}
-        onSelect={handleGridClick}
-        onReorder={handleReorder}
-      />
-      <div className="provider-grid__divider" />
+      {sorted.length > 0 && <ProviderGrid
+          providers={sorted}
+          selectedProviderId={selectedProviderId}
+          showAsUsed={settings.showAsUsed}
+          showProviderIcons={settings.switcherShowsIcons}
+          expanded={gridExpanded}
+          onExpandedChange={setGridExpanded}
+          onSelect={handleGridClick}
+          onReorder={handleReorder}
+        />}
+      {sorted.length > 0 && <div className="provider-grid__divider" />}
       <div className="menu-stack">
         {visibleProviders.map((p, idx) => (
           <Fragment key={p.providerId}>
@@ -267,6 +269,9 @@ export default function PopOutPanel({
             </div>
           </Fragment>
         ))}
+        {selectedProviderId === null && (
+          <GeminiAccountCards accounts={geminiAccounts} isRefreshing={isRefreshing} />
+        )}
       </div>
     </MenuSurface>
   );

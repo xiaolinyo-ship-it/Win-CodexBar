@@ -58,6 +58,7 @@ export function useTrayPanelController(state: BootstrapState) {
     refresh,
     hasCachedData,
     hasLoadedCache,
+    geminiAccounts,
   } = useProviders({
     initialRefreshDelayMs: TRAY_INITIAL_REFRESH_DELAY_MS,
     forceRefreshOnMount: settings.refreshAllProvidersOnMenuOpen,
@@ -185,6 +186,7 @@ export function useTrayPanelController(state: BootstrapState) {
         expectsDenseOverview ? "dense" : "normal",
         hasLoadedCache ? "cache-ready" : "cache-pending",
         visibleProviders.map((provider) => provider.providerId).join(","),
+        geminiAccounts.map((account) => `${account.account}:${account.lastCheckedAt}`).join(","),
         trayScaleDraft,
       ].join("|"),
     [
@@ -197,6 +199,7 @@ export function useTrayPanelController(state: BootstrapState) {
       expectsDenseOverview,
       hasLoadedCache,
       visibleProviders,
+      geminiAccounts,
       trayScaleDraft,
     ],
   );
@@ -364,6 +367,7 @@ export function useTrayPanelController(state: BootstrapState) {
     refreshingProviderIds,
     refresh,
     hasCachedData,
+    geminiAccounts,
     trayScaleDraft,
     trayScale,
     trayScaleFillPercent,

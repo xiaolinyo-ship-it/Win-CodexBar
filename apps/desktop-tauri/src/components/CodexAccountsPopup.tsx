@@ -3,16 +3,16 @@ import { listen } from "@tauri-apps/api/event";
 import type {
   CodexAccount,
   CodexAccountUsageSnapshot,
-  CodexAccountsStateBridge,
   CodexUsageWindow,
 } from "../types/bridge";
 import { useLocale } from "../hooks/useLocale";
 import { maskEmail } from "./MenuCard";
+import { mergeActiveCodexProviderSnapshot } from "./codexAccountSnapshotSync";
 import {
   codexAccountSwitch,
+  getCachedProviders,
   getCodexAccountsState,
   popupRuntimeTrace,
-  refreshProviders,
 } from "../lib/tauri";
 
 interface CodexAccountsPopupProps {
@@ -62,6 +62,7 @@ export default function CodexAccountsPopup({ hideEmail }: CodexAccountsPopupProp
   const [snapshots, setSnapshots] = useState<
     Record<string, CodexAccountUsageSnapshot>
   >({});
+  const [activeAccountId, setActiveAccountId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -70,10 +71,22 @@ export default function CodexAccountsPopup({ hideEmail }: CodexAccountsPopupProp
       if (typeof popupRuntimeTrace === "function") {
         await popupRuntimeTrace("H_load_start", {});
       }
-      const next: CodexAccountsStateBridge = await getCodexAccountsState();
+      const [next, cachedProviders] = await Promise.all([
+        getCodexAccountsState(),
+        getCachedProviders().catch(() => []),
+      ]);
+      const resolvedActiveAccountId =
+        next.activeAccountId ??
+        next.accounts.find((account) => account.source === "ambient")?.id ??
+        null;
+      const syncedSnapshots = mergeActiveCodexProviderSnapshot(
+        next.snapshots,
+        resolvedActiveAccountId,
+        cachedProviders,
+      );
       const traceId = next.runtimeTraceId;
       const stateSummary = next.accounts.map((account, index) => {
-        const snapshot = next.snapshots[account.id];
+        const snapshot = syncedSnapshots[account.id];
         return {
           account: index + 1,
           idSuffix: account.id.slice(-4),
@@ -89,7 +102,8 @@ export default function CodexAccountsPopup({ hideEmail }: CodexAccountsPopupProp
         }
       }
       setAccounts(next.accounts);
-      setSnapshots(next.snapshots);
+      setSnapshots(syncedSnapshots);
+      setActiveAccountId(resolvedActiveAccountId);
       if (traceId) {
         if (typeof popupRuntimeTrace === "function") {
           void popupRuntimeTrace("H_react_state_set", { state: stateSummary });
@@ -113,6 +127,11 @@ export default function CodexAccountsPopup({ hideEmail }: CodexAccountsPopupProp
       }
       if (!cancelled) void load();
     });
+    const unlistenProviderPromise = listen("provider-updated", (event) => {
+      const payload = event.payload as { providerId?: unknown } | null;
+      if (payload?.providerId !== "codex" || cancelled) return;
+      void load();
+    });
     void unlistenPromise
       .then(() => {
         if (typeof popupRuntimeTrace === "function") {
@@ -127,17 +146,17 @@ export default function CodexAccountsPopup({ hideEmail }: CodexAccountsPopupProp
     return () => {
       cancelled = true;
       void unlistenPromise.then((fn) => fn()).catch(() => {});
+      void unlistenProviderPromise.then((fn) => fn()).catch(() => {});
     };
   }, [load]);
 
   const handleAccountClick = async (account: CodexAccount) => {
-    if (account.source === "ambient" || busyId !== null) return;
+    if (account.id === activeAccountId || busyId !== null) return;
     setBusyId(account.id);
     setError(null);
     try {
       await codexAccountSwitch(account.id);
       await load();
-      void refreshProviders().catch(() => {});
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -161,14 +180,14 @@ export default function CodexAccountsPopup({ hideEmail }: CodexAccountsPopupProp
           const weekly = snapshot?.secondaryWindow ?? null;
           const label = accountLabel(account);
           const shownLabel = hideEmail ? maskEmail(label) : label;
-          const isActive = account.source === "ambient";
+          const isActive = account.id === activeAccountId;
           return (
             <button
               type="button"
               key={account.id}
               className={`floatbar__account-row${isActive ? " floatbar__account-row--active" : ""}`}
               aria-current={isActive ? "true" : undefined}
-              disabled={busyId !== null && !isActive}
+              disabled={busyId !== null}
               onMouseDown={(event) => event.stopPropagation()}
               onClick={() => void handleAccountClick(account)}
             >

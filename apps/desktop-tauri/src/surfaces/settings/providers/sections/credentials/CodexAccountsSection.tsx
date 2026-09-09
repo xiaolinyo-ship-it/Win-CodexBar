@@ -10,6 +10,7 @@ import type { LocaleKey } from "../../../../../i18n/keys";
 import {
   codexAccountAdd,
   codexAccountFetch,
+  codexAccountReauthenticate,
   codexAccountRemove,
   codexAccountRestartDesktop,
   codexAccountSwitch,
@@ -117,6 +118,24 @@ export function CodexAccountsSection({ t }: Props) {
     }
   };
 
+  const handleReauthenticate = async (id: string) => {
+    setBusy(true);
+    setError(null);
+    setSwitchResult(null);
+    try {
+      await codexAccountReauthenticate(id);
+      // A successful OAuth flow should immediately replace the stale lane
+      // snapshot when the usage endpoint is reachable.
+      const snapshot = await codexAccountFetch(id);
+      setSnapshots((prev) => ({ ...prev, [id]: snapshot }));
+      await load();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleRemove = async (id: string) => {
     setBusy(true);
     setError(null);
@@ -137,9 +156,7 @@ export function CodexAccountsSection({ t }: Props) {
     setError(null);
     try {
       await codexAccountRestartDesktop(
-        null,
-        switchResult.desktopSessionBackupPath ?? null,
-        switchResult.desktopSessionRestorePath ?? null,
+        switchResult.switchId,
       );
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err));
@@ -238,6 +255,14 @@ export function CodexAccountsSection({ t }: Props) {
                         onClick={() => void handleFetch(account.id)}
                       >
                         {t("CodexAccountsFetchButton")}
+                      </button>
+                      <button
+                        type="button"
+                        className="credential-btn credential-btn--secondary"
+                        disabled={busy}
+                        onClick={() => void handleReauthenticate(account.id)}
+                      >
+                        {t("CodexAccountsReauthenticateButton")}
                       </button>
                       <button
                         type="button"

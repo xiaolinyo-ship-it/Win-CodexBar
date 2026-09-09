@@ -4,12 +4,14 @@ import type {
   CodexAccount,
   CodexAccountsStateBridge,
   CodexAccountUsageSnapshot,
+  ProviderUsageSnapshot,
 } from "../types/bridge";
 import { buildBundle } from "../test/localeHarness";
 import { LocaleProvider } from "../i18n/LocaleProvider";
 
 const tauriMocks = vi.hoisted(() => ({
   getCodexAccountsState: vi.fn(),
+  getCachedProviders: vi.fn(),
   codexAccountSwitch: vi.fn(),
   refreshProviders: vi.fn(),
   getLocaleStrings: vi.fn(),
@@ -59,6 +61,38 @@ function snapshot(usedPercent: number): CodexAccountUsageSnapshot {
   };
 }
 
+function providerSnapshot(primaryUsedPercent: number): ProviderUsageSnapshot {
+  const primary = {
+    usedPercent: primaryUsedPercent,
+    remainingPercent: 100 - primaryUsedPercent,
+    windowMinutes: 5 * 60,
+    resetsAt: null,
+    resetDescription: null,
+    isExhausted: false,
+    reservePercent: null,
+    reserveDescription: null,
+  };
+  return {
+    providerId: "codex",
+    displayName: "Codex",
+    primary,
+    selectedMetric: primary,
+    secondary: null,
+    modelSpecific: null,
+    tertiary: null,
+    extraRateWindows: [],
+    cost: null,
+    planName: "pro",
+    accountEmail: "user-1@example.com",
+    sourceLabel: "Codex",
+    updatedAt: "2026-09-09T02:00:00Z",
+    error: null,
+    pace: null,
+    accountOrganization: null,
+    trayStatusLabel: null,
+  };
+}
+
 // Wrap the component so the `t` from useLocale is a stable identity that just
 // returns the key (the component uses `t(key)` for locale strings and a badge
 // label; returning the key is enough to assert rendering).
@@ -75,6 +109,7 @@ function renderMenu(hideEmail: boolean, state: CodexAccountsStateBridge) {
 describe("CodexAccountsMenu", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    tauriMocks.getCachedProviders.mockResolvedValue([]);
   });
 
   it("renders nothing for a single-account setup (single-account fallback)", async () => {
@@ -147,6 +182,24 @@ describe("CodexAccountsMenu", () => {
     expect((fills[0] as HTMLElement).style.width).toBe("42%");
   });
 
+  it("uses the live provider snapshot for the active account bar", async () => {
+    tauriMocks.getCachedProviders.mockResolvedValue([
+      providerSnapshot(42),
+    ]);
+    const { container } = renderMenu(false, {
+      accounts: [account("1", { source: "ambient" }), account("2")],
+      activeAccountId: "1",
+      snapshots: { "1": snapshot(30), "2": snapshot(70) },
+    });
+    await screen.findByText("user-1@example.com");
+
+    const fills = container.querySelectorAll(
+      ".codex-menu-accounts__bar-fill",
+    );
+    expect((fills[0] as HTMLElement).style.width).toBe("42%");
+    expect((fills[1] as HTMLElement).style.width).toBe("70%");
+  });
+
   it("switches an account and kicks a provider refresh", async () => {
     renderMenu(false, {
       accounts: [account("1", { source: "ambient" }), account("2")],
@@ -166,6 +219,6 @@ describe("CodexAccountsMenu", () => {
       activeSwitch!.click();
     });
     expect(tauriMocks.codexAccountSwitch).toHaveBeenCalledWith("2");
-    expect(tauriMocks.refreshProviders).toHaveBeenCalledTimes(1);
+    expect(tauriMocks.refreshProviders).not.toHaveBeenCalled();
   });
 });

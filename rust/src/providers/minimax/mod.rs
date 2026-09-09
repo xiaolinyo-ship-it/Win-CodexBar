@@ -73,6 +73,11 @@ struct MiniMaxBillingBreakdown {
     cash: Option<f64>,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+struct MiniMaxWalletBalance {
+    available_amount: f64,
+}
+
 /// MiniMax API region
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MiniMaxRegion {
@@ -100,14 +105,14 @@ impl MiniMaxRegion {
     pub fn display_name(self) -> &'static str {
         match self {
             Self::Global => "Global (platform.minimax.io)",
-            Self::ChinaMainland => "China mainland (platform.minimaxi.com)",
+            Self::ChinaMainland => "China mainland (platform.minimax.cn)",
         }
     }
 
     pub fn base_url(self) -> &'static str {
         match self {
             Self::Global => "https://platform.minimax.io",
-            Self::ChinaMainland => "https://platform.minimaxi.com",
+            Self::ChinaMainland => "https://platform.minimax.cn",
         }
     }
 
@@ -121,7 +126,7 @@ impl MiniMaxRegion {
     pub fn cookie_domain(self) -> &'static str {
         match self {
             Self::Global => "platform.minimax.io",
-            Self::ChinaMainland => "platform.minimaxi.com",
+            Self::ChinaMainland => "platform.minimax.cn",
         }
     }
 
@@ -129,16 +134,18 @@ impl MiniMaxRegion {
     pub fn www_base_url(self) -> &'static str {
         match self {
             Self::Global => "https://www.minimax.io",
-            Self::ChinaMainland => "https://www.minimaxi.com",
+            Self::ChinaMainland => "https://www.minimax.cn",
         }
     }
 
     /// Cookie search domains — apex so `cookies.rs::domain_matches` suffix-matches
     /// `platform.`/`www.` subdomains and parent-scoped session cookies.
-    pub fn cookie_search_domains(self) -> [&'static str; 1] {
+    pub fn cookie_search_domains(self) -> Vec<&'static str> {
         match self {
-            Self::Global => ["minimax.io"],
-            Self::ChinaMainland => ["minimaxi.com"],
+            Self::Global => vec!["minimax.io"],
+            // The domestic console currently authenticates on minimax.cn,
+            // while older console/API pages still use minimaxi.com.
+            Self::ChinaMainland => vec!["minimax.cn", "minimaxi.com"],
         }
     }
 
@@ -168,6 +175,17 @@ impl MiniMaxRegion {
 
     fn billing_history_url(self) -> String {
         format!("{}/account/amount", self.base_url())
+    }
+
+    fn wallet_balance_url(self) -> String {
+        format!("{}/account/query_balance", self.www_base_url())
+    }
+
+    fn wallet_currency(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Global => ("USD", "$"),
+            Self::ChinaMainland => ("CNY", "¥"),
+        }
     }
 }
 
@@ -417,6 +435,50 @@ impl MiniMaxProvider {
         parse_billing_summary(&json)
     }
 
+    /// Fetch the account-wallet balance shown by the MiniMax console.
+    /// This is distinct from token-plan quota/credit-pool data.
+    async fn fetch_wallet_balance(
+        &self,
+        cookie_header: &str,
+        region: MiniMaxRegion,
+    ) -> Result<MiniMaxWalletBalance, ProviderError> {
+        let client = crate::core::credentialed_http_client_builder()
+            .timeout(std::time::Duration::from_secs(30))
+            .build()
+            .map_err(|e| ProviderError::Other(e.to_string()))?;
+
+        let base = region.base_url();
+        let mut request = client
+            .get(region.wallet_balance_url())
+            .header("Cookie", cookie_header)
+            .header("Accept", "application/json, text/plain, */*")
+            .header("X-Requested-With", "XMLHttpRequest")
+            .header("User-Agent", Self::WEB_USER_AGENT)
+            .header("Accept-Language", "zh-CN,zh;q=0.9")
+            .header("Origin", base)
+            .header("Referer", &format!("{base}/console/recharge-records"));
+        if let Some(group_id) = cookie_value(cookie_header, "minimax_group_id_v2") {
+            request = request.header("X-Group-Id", group_id);
+        }
+
+        let response = request.send().await?;
+        let status = response.status();
+        if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
+            return Err(ProviderError::AuthRequired);
+        }
+        if !status.is_success() {
+            return Err(ProviderError::Other(format!(
+                "MiniMax wallet returned status {status}"
+            )));
+        }
+        let json: serde_json::Value = response
+            .json()
+            .await
+            .map_err(|e| ProviderError::Parse(format!("Failed to parse MiniMax wallet: {e}")))?;
+        parse_wallet_balance(&json)
+            .ok_or_else(|| ProviderError::Parse("MiniMax wallet balance not present".into()))
+    }
+
     /// User-Agent string for coding-plan web requests (matches the upstream
     /// Chrome UA; kept local to minimax so we don't couple to opencodego).
     const WEB_USER_AGENT: &'static str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
@@ -613,6 +675,7 @@ impl MiniMaxProvider {
         cookie_header: &str,
         region: MiniMaxRegion,
     ) -> Result<ProviderFetchResult, ProviderError> {
+        let wallet = self.fetch_wallet_balance(cookie_header, region).await.ok();
         let snapshot = match self
             .fetch_coding_plan_with_cookie(cookie_header, region)
             .await
@@ -625,7 +688,12 @@ impl MiniMaxProvider {
                 // token-plan endpoints (issue #254); when they carry nothing,
                 // surface the original coding-plan error unchanged.
                 match token_plan::fetch_token_plan_with_cookie(self, cookie_header, region).await {
-                    Ok(result) => return Ok(result),
+                    Ok(mut result) => {
+                        if let Some(wallet) = wallet {
+                            result = attach_wallet_balance(result, wallet, region);
+                        }
+                        return Ok(result);
+                    }
                     Err(token_plan_err @ ProviderError::AuthRequired) => {
                         return Err(token_plan_err);
                     }
@@ -633,11 +701,19 @@ impl MiniMaxProvider {
                         tracing::debug!(
                             "MiniMax token-plan fallback unavailable: {token_plan_err}"
                         );
+                        if let Some(wallet) = wallet {
+                            return Ok(wallet_only_result(wallet, region));
+                        }
                         return Err(err);
                     }
                 }
             }
-            Err(err) => return Err(err),
+            Err(err) => {
+                if let Some(wallet) = wallet {
+                    return Ok(wallet_only_result(wallet, region));
+                }
+                return Err(err);
+            }
         };
         let mut result = ProviderFetchResult::new(snapshot, "web");
 
@@ -647,20 +723,23 @@ impl MiniMaxProvider {
         } else {
             tracing::warn!("MiniMax billing history unavailable; quota from coding plan only");
         }
+        if let Some(wallet) = wallet {
+            result = attach_wallet_balance(result, wallet, region);
+        } else {
+            tracing::warn!("MiniMax account wallet unavailable; quota data retained");
+        }
         Ok(result)
     }
 
-    /// Resolve the web cookie: manual cookie takes priority, then browser cookies.
-    fn resolve_web_cookie(
+    /// Resolve only browser cookies.
+    ///
+    /// This is intentionally separate from `resolve_web_cookie`: a stale
+    /// manual cookie must not prevent Auto/Web mode from retrying with the
+    /// current browser session after the manual request is rejected.
+    fn resolve_browser_cookie(
         &self,
-        ctx: &FetchContext,
         region: MiniMaxRegion,
     ) -> Result<Option<String>, ProviderError> {
-        if let Some(cookie) = ctx.manual_cookie_header.as_deref()
-            && !cookie.trim().is_empty()
-        {
-            return Ok(Some(cookie.to_string()));
-        }
         match crate::providers::browser_cookie_header(&region.cookie_search_domains()) {
             Ok(header) => Ok(Some(header)),
             Err(ProviderError::NoCookies) => Ok(None),
@@ -862,6 +941,65 @@ fn attach_billing_summary(
     result
 }
 
+fn wallet_field<'a>(json: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
+    json.get("data")
+        .and_then(|data| data.get(key))
+        .or_else(|| json.get(key))
+}
+
+fn parse_wallet_balance(json: &serde_json::Value) -> Option<MiniMaxWalletBalance> {
+    let available = value_f64(wallet_field(json, "available_amount")).or_else(|| {
+        let components = ["cash_balance", "voucher_balance", "credit_balance"];
+        let has_component = components
+            .iter()
+            .any(|key| wallet_field(json, key).is_some());
+        has_component.then(|| {
+            let positive = components
+                .iter()
+                .filter_map(|key| value_f64(wallet_field(json, key)))
+                .sum::<f64>();
+            let owed = value_f64(wallet_field(json, "owed_amount")).unwrap_or(0.0);
+            (positive - owed).max(0.0)
+        })
+    })?;
+    available.is_finite().then_some(MiniMaxWalletBalance {
+        available_amount: available.max(0.0),
+    })
+}
+
+fn attach_wallet_balance(
+    mut result: ProviderFetchResult,
+    wallet: MiniMaxWalletBalance,
+    region: MiniMaxRegion,
+) -> ProviderFetchResult {
+    let (currency, symbol) = region.wallet_currency();
+    result.cost = Some(
+        CostSnapshot::new(0.0, currency, "Account wallet")
+            .with_currency_symbol(symbol)
+            .with_balance(wallet.available_amount),
+    );
+    result
+}
+
+fn wallet_only_result(wallet: MiniMaxWalletBalance, region: MiniMaxRegion) -> ProviderFetchResult {
+    let (_, symbol) = region.wallet_currency();
+    let usage = UsageSnapshot::new(RateWindow::informational(format!(
+        "{symbol}{:.2} available",
+        wallet.available_amount
+    )))
+    .with_login_method("MiniMax account wallet");
+    attach_wallet_balance(ProviderFetchResult::new(usage, "web"), wallet, region)
+}
+
+fn cookie_value<'a>(cookie_header: &'a str, name: &str) -> Option<&'a str> {
+    cookie_header.split(';').find_map(|part| {
+        let (key, value) = part.trim().split_once('=')?;
+        (key.trim() == name)
+            .then_some(value.trim())
+            .filter(|value| !value.is_empty())
+    })
+}
+
 fn add_breakdown(
     totals: &mut HashMap<String, (i64, f64, bool)>,
     raw_name: Option<&str>,
@@ -1009,8 +1147,10 @@ impl Provider for MiniMaxProvider {
                 {
                     return Ok(result);
                 }
-                // Browser cookie (no manual) → same fetch_with_cookie.
-                if let Ok(Some(cookie)) = self.resolve_web_cookie(ctx, region)
+                // Retry with the current browser session even when a stale
+                // manual cookie was configured. `resolve_web_cookie` gives
+                // manual cookies priority, so it cannot be used here.
+                if let Ok(Some(cookie)) = self.resolve_browser_cookie(region)
                     && let Ok(result) = self.fetch_with_cookie(&cookie, region).await
                 {
                     return Ok(result);
@@ -1022,10 +1162,27 @@ impl Provider for MiniMaxProvider {
                 let usage = self.probe_cli().await?;
                 Ok(ProviderFetchResult::new(usage, "cli"))
             }
-            SourceMode::Web => match self.resolve_web_cookie(ctx, region)? {
-                Some(cookie) => self.fetch_with_cookie(&cookie, region).await,
-                None => self.fetch_via_web(region).await,
-            },
+            SourceMode::Web => {
+                let manual_cookie = ctx
+                    .manual_cookie_header
+                    .as_deref()
+                    .filter(|cookie| !cookie.trim().is_empty());
+                if let Some(cookie) = manual_cookie {
+                    match self.fetch_with_cookie(cookie, region).await {
+                        Ok(result) => return Ok(result),
+                        Err(ProviderError::AuthRequired) => {
+                            tracing::debug!(
+                                "MiniMax manual cookie rejected; retrying browser cookies"
+                            );
+                        }
+                        Err(error) => return Err(error),
+                    }
+                }
+                match self.resolve_browser_cookie(region)? {
+                    Some(cookie) => self.fetch_with_cookie(&cookie, region).await,
+                    None => self.fetch_via_web(region).await,
+                }
+            }
             SourceMode::Cli => {
                 let usage = self.probe_cli().await?;
                 Ok(ProviderFetchResult::new(usage, "cli"))
@@ -1052,6 +1209,77 @@ mod tests {
     use super::*;
 
     #[test]
+    fn parses_account_wallet_available_amount() {
+        let wallet = parse_wallet_balance(&serde_json::json!({
+            "available_amount": "6.17",
+            "cash_balance": "6.17",
+            "voucher_balance": "0.00",
+            "credit_balance": "0.00",
+            "owed_amount": "0.00"
+        }))
+        .expect("wallet balance");
+        assert!((wallet.available_amount - 6.17).abs() < f64::EPSILON);
+
+        let nested = parse_wallet_balance(&serde_json::json!({
+            "data": {
+                "cash_balance": 5.0,
+                "voucher_balance": 2.0,
+                "credit_balance": 1.0,
+                "owed_amount": 0.5
+            }
+        }))
+        .expect("derived wallet balance");
+        assert!((nested.available_amount - 7.5).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn wallet_balance_replaces_spend_cost_for_main_program_display() {
+        let result = ProviderFetchResult::new(UsageSnapshot::new(RateWindow::new(25.0)), "web")
+            .with_cost(CostSnapshot::new(3.0, "USD", "Last 30 days"));
+        let result = attach_wallet_balance(
+            result,
+            MiniMaxWalletBalance {
+                available_amount: 6.17,
+            },
+            MiniMaxRegion::ChinaMainland,
+        );
+        let cost = result.cost.expect("wallet cost");
+        assert_eq!(cost.period, "Account wallet");
+        assert_eq!(cost.currency_code, "CNY");
+        assert_eq!(cost.currency_symbol.as_deref(), Some("¥"));
+        assert_eq!(cost.balance, Some(6.17));
+        assert_eq!(cost.format_balance().as_deref(), Some("¥6.17"));
+        assert_eq!(cost.used, 0.0);
+        assert_eq!(cost.limit, None);
+    }
+
+    #[test]
+    fn wallet_balance_remains_displayable_without_a_subscription() {
+        let result = wallet_only_result(
+            MiniMaxWalletBalance {
+                available_amount: 6.17,
+            },
+            MiniMaxRegion::ChinaMainland,
+        );
+        assert!(result.usage.primary.is_informational);
+        assert_eq!(
+            result.usage.primary.reset_description.as_deref(),
+            Some("¥6.17 available")
+        );
+        assert_eq!(result.cost.and_then(|cost| cost.balance), Some(6.17));
+    }
+
+    #[test]
+    fn extracts_minimax_group_id_without_exposing_other_cookies() {
+        let header = "first=value; minimax_group_id_v2=group-123; last=value";
+        assert_eq!(
+            cookie_value(header, "minimax_group_id_v2"),
+            Some("group-123")
+        );
+        assert_eq!(cookie_value(header, "missing"), None);
+    }
+
+    #[test]
     fn minimax_region_defaults_to_global_io_urls() {
         let region = MiniMaxRegion::from_settings_value(None);
         assert_eq!(region, MiniMaxRegion::Global);
@@ -1073,10 +1301,10 @@ mod tests {
             let region = MiniMaxRegion::from_settings_value(Some(value));
             assert_eq!(region, MiniMaxRegion::ChinaMainland);
             assert_eq!(region.settings_value(), "cn");
-            assert_eq!(region.cookie_domain(), "platform.minimaxi.com");
+            assert_eq!(region.cookie_domain(), "platform.minimax.cn");
             assert_eq!(
                 region.coding_plan_url(),
-                "https://platform.minimaxi.com/user-center/payment/coding-plan?cycle_type=3"
+                "https://platform.minimax.cn/user-center/payment/coding-plan?cycle_type=3"
             );
         }
     }
@@ -1085,7 +1313,7 @@ mod tests {
     fn minimax_region_cookie_search_domains_and_www_base_url() {
         let global = MiniMaxRegion::Global;
         assert_eq!(global.www_base_url(), "https://www.minimax.io");
-        assert_eq!(global.cookie_search_domains(), ["minimax.io"]);
+        assert_eq!(global.cookie_search_domains(), vec!["minimax.io"]);
         assert_eq!(
             global.coding_plan_remains_url(),
             "https://platform.minimax.io/v1/api/openplatform/coding_plan/remains"
@@ -1096,15 +1324,15 @@ mod tests {
         );
 
         let cn = MiniMaxRegion::ChinaMainland;
-        assert_eq!(cn.www_base_url(), "https://www.minimaxi.com");
-        assert_eq!(cn.cookie_search_domains(), ["minimaxi.com"]);
+        assert_eq!(cn.www_base_url(), "https://www.minimax.cn");
+        assert_eq!(cn.cookie_search_domains(), vec!["minimax.cn", "minimaxi.com"]);
         assert_eq!(
             cn.coding_plan_remains_url(),
-            "https://platform.minimaxi.com/v1/api/openplatform/coding_plan/remains"
+            "https://platform.minimax.cn/v1/api/openplatform/coding_plan/remains"
         );
         assert_eq!(
             cn.www_remains_url(),
-            "https://www.minimaxi.com/v1/api/openplatform/coding_plan/remains"
+            "https://www.minimax.cn/v1/api/openplatform/coding_plan/remains"
         );
     }
 

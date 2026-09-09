@@ -66,6 +66,20 @@ body.accounts-popup-window .floatbar__accounts-popup {
   user-select: none;
   width: max-content;
   height: max-content;
+  --floatbar-network-color: rgba(255, 255, 255, 0.68);
+  --floatbar-network-glow: rgba(255, 255, 255, 0.24);
+}
+.floatbar--network-clear {
+  --floatbar-network-color: rgba(255, 255, 255, 0.68);
+  --floatbar-network-glow: rgba(255, 255, 255, 0.24);
+}
+.floatbar--network-slow {
+  --floatbar-network-color: #ef4444;
+  --floatbar-network-glow: rgba(239, 68, 68, 0.46);
+}
+.floatbar--network-full {
+  --floatbar-network-color: #22c55e;
+  --floatbar-network-glow: rgba(34, 197, 94, 0.46);
 }
 .floatbar__content {
   display: inline-flex;
@@ -126,8 +140,10 @@ body.accounts-popup-window .floatbar__accounts-popup {
 .floatbar__pill {
   display: inline-flex;
   align-items: center;
-  gap: calc(3px * var(--floatbar-scale, 1));
-  padding: calc(1px * var(--floatbar-scale, 1)) calc(5px * var(--floatbar-scale, 1));
+  gap: calc(2px * var(--floatbar-scale, 1));
+  width: max-content;
+  max-width: none;
+  padding: calc(1px * var(--floatbar-scale, 1)) calc(4px * var(--floatbar-scale, 1));
   min-height: calc(16px * var(--floatbar-scale, 1));
   border-radius: calc(7px * var(--floatbar-scale, 1));
   background: rgba(213, 231, 242, 0.74);
@@ -209,7 +225,7 @@ body.accounts-popup-window .floatbar__accounts-popup {
 .floatbar__text {
   display: inline-flex;
   align-items: center;
-  gap: calc(4px * var(--floatbar-scale, 1));
+  gap: calc(2px * var(--floatbar-scale, 1));
   line-height: 1;
 }
 .floatbar__pct {
@@ -244,6 +260,13 @@ body.accounts-popup-window .floatbar__accounts-popup {
   font-size: 0.86em;
   font-weight: 500;
   opacity: 0.78;
+  line-height: 1;
+}
+.floatbar__separator {
+  color: currentColor;
+  opacity: 0.52;
+  font-size: 0.78em;
+  font-weight: 600;
   line-height: 1;
 }
 .floatbar--vertical .floatbar__text {
@@ -549,6 +572,30 @@ body.accounts-popup-window .floatbar__accounts-popup {
   border-color: #b91c1c;
   color: #991b1b;
 }
+.floatbar__pill--network-clear,
+.floatbar__pill--network-slow,
+.floatbar__pill--network-full {
+  border-color: var(--floatbar-network-color);
+  animation: floatbar-network-border-breathe 2.1s ease-in-out infinite;
+}
+@keyframes floatbar-network-border-breathe {
+  0%,
+  100% {
+    border-color: var(--floatbar-network-color);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.58),
+      0 1px 2px rgba(14, 42, 62, 0.22),
+      0 0 0 0 transparent;
+  }
+  50% {
+    border-color: var(--floatbar-network-color);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.58),
+      0 1px 2px rgba(14, 42, 62, 0.22),
+      0 0 0 1px var(--floatbar-network-color),
+      0 0 6px 1px var(--floatbar-network-glow);
+  }
+}
 .floatbar--floating.floatbar--light-bg .floatbar__handle {
   background-color: rgba(20, 22, 26, 0.10);
   background-image:
@@ -562,8 +609,8 @@ body.accounts-popup-window .floatbar__accounts-popup {
  * dot in every FloatBar style; state colors are assigned by FloatBar.tsx. */
 .floatbar .floatbar__handle.floatbar__network-dot,
 .floatbar--vertical .floatbar__handle.floatbar__network-dot {
-  width: calc(7px * var(--floatbar-scale, 1));
-  height: calc(7px * var(--floatbar-scale, 1));
+  width: calc(5px * var(--floatbar-scale, 1));
+  height: calc(5px * var(--floatbar-scale, 1));
   border-radius: 50%;
   background-image: none;
   background-color: rgba(255, 255, 255, 0.68);
@@ -610,4 +657,11 @@ body.accounts-popup-window .floatbar__accounts-popup {
 }
 .floatbar .floatbar__handle.floatbar__network-dot--full:hover {
   background-color: #22c55e;
+}
+@media (prefers-reduced-motion: reduce) {
+  .floatbar__pill--network-clear,
+  .floatbar__pill--network-slow,
+  .floatbar__pill--network-full {
+    animation: none;
+  }
 }

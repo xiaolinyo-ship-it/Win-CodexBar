@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import type {
+  GeminiAccountStatus,
   ProviderUsageSnapshot,
   RefreshCompletePayload,
   RefreshStartedPayload,
 } from "../types/bridge";
 import {
   getCachedProviders,
+  getGeminiAccountStatuses,
   refreshProviders,
   refreshProvidersIfStale,
 } from "../lib/tauri";
@@ -45,6 +47,8 @@ export interface UseProvidersResult {
   hasCachedData: boolean;
   /** True after the initial cached-provider read has completed. */
   hasLoadedCache: boolean;
+  /** Two independent Gemini account lanes from the WorkBuddy status snapshot. */
+  geminiAccounts: GeminiAccountStatus[];
 }
 
 /**
@@ -66,6 +70,7 @@ export function useProviders(options: UseProvidersOptions = {}): UseProvidersRes
     null,
   );
   const [hasLoadedCache, setHasLoadedCache] = useState(false);
+  const [geminiAccounts, setGeminiAccounts] = useState<GeminiAccountStatus[]>([]);
   const refreshingRef = useRef(false);
   const pendingSnapshotsRef = useRef<Map<string, ProviderUsageSnapshot>>(new Map());
   const flushTimerRef = useRef<number | undefined>(undefined);
@@ -118,6 +123,24 @@ export function useProviders(options: UseProvidersOptions = {}): UseProvidersRes
 
   useEffect(() => {
     let cancelled = false;
+
+    const loadGeminiAccounts = () => {
+      const request =
+        typeof getGeminiAccountStatuses === "function"
+          ? getGeminiAccountStatuses()
+          : null;
+      if (!request) return;
+      request
+        .then((accounts) => {
+          if (!cancelled) setGeminiAccounts(accounts);
+        })
+        .catch(() => {
+          // Gemini account status is auxiliary to the provider refresh; keep
+          // the last visible snapshot when the source is temporarily absent.
+        });
+    };
+
+    loadGeminiAccounts();
 
     // Load existing cache first.
     const initialEpoch = settingsReloadEpochRef.current;
@@ -194,6 +217,8 @@ export function useProviders(options: UseProvidersOptions = {}): UseProvidersRes
       },
     );
 
+    const unlistenGemini = listen("gemini-account-status-updated", loadGeminiAccounts);
+
     let initialRefreshTimer: number | undefined;
 
     const runInitialRefresh = () => {
@@ -238,6 +263,7 @@ export function useProviders(options: UseProvidersOptions = {}): UseProvidersRes
       unlistenSettings.then((fn) => fn());
       unlistenStarted.then((fn) => fn());
       unlistenComplete.then((fn) => fn());
+      unlistenGemini.then((fn) => fn());
     };
   }, [
     options.forceRefreshOnMount,
@@ -298,5 +324,6 @@ export function useProviders(options: UseProvidersOptions = {}): UseProvidersRes
     lastRefresh,
     hasCachedData: providers.length > 0,
     hasLoadedCache,
+    geminiAccounts,
   };
 }

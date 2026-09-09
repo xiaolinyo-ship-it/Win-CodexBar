@@ -310,6 +310,7 @@ export const ALL_LOCALE_KEYS = [
   "CodexAccountsAddButton",
   "CodexAccountsSwitchButton",
   "CodexAccountsFetchButton",
+  "CodexAccountsReauthenticateButton",
   "CodexAccountsRemoveButton",
   "CodexAccountsEmpty",
   "CodexAccountsSourceAmbient",

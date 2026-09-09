@@ -603,6 +603,20 @@ export interface ProviderUsageSnapshot {
   sessionEquivalentForecast?: SessionEquivalentForecastSnapshot | null;
 }
 
+/** Read-only WorkBuddy snapshot for one Gemini account lane. */
+export interface GeminiAccountStatus {
+  account: "gemini-a" | "gemini-b" | string;
+  displayName: string;
+  available: boolean;
+  model: string;
+  route: string;
+  responseLatencyMs: number | null;
+  billingSource: string;
+  remainingCredit: string | number | null;
+  lastCheckedAt: string;
+  error: string | null;
+}
+
 export interface WayfinderRouteSummary {
   name: string;
   requests: number;
@@ -935,6 +949,7 @@ export interface CodexAccountUsageSnapshot {
 }
 
 export interface CodexSwitchResult {
+  switchId: string;
   materializedAccount: CodexAccount | null;
   backupPath: string | null;
   ambientAccount: CodexAccount | null;
